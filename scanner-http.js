@@ -1,5 +1,19 @@
 import "./load-env.js";
+import dns from "dns";
+import { networkInterfaces } from "os";
 import { ProxyAgent } from "undici";
+
+function hasGlobalIpv6() {
+  return Object.values(networkInterfaces())
+    .flat()
+    .some((iface) => iface && iface.family === "IPv6" && !iface.internal);
+}
+
+// SiteGround challenges this VPS IPv4 on uncached paths (wp-json, sitemap, xmlrpc).
+// Prefer IPv6 when the process actually has a global IPv6 address.
+if (hasGlobalIpv6()) {
+  dns.setDefaultResultOrder("ipv6first");
+}
 
 /** Shared HTTP client settings for all scanner outbound requests. */
 

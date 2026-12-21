@@ -47,6 +47,7 @@ import { buildReportHtml } from "./report/report-builder.js";
 import { warmScreenshot } from "./report/helpers.js";
 
 const PORT = Number(process.env.PORT || 9001);
+const HOST = String(process.env.HOST || "0.0.0.0");
 const REPORT_DIR = process.env.REPORT_DIR || "/data/reports";
 const BASE_REPORT_URL = process.env.BASE_REPORT_URL || "https://scanner.brandbees.net/api/report";
 const INTERNAL_TOKEN = process.env.SCANNER_TOKEN || "";
@@ -2267,9 +2268,9 @@ app.get("/report/:file", async (req, res) => {
   }
 });
 
-app.listen(PORT, "0.0.0.0", async () => {
+app.listen(PORT, HOST, async () => {
   await fs.mkdir(REPORT_DIR, { recursive: true });
-  console.log(`scanner-engine listening on ${PORT}`);
+  console.log(`scanner-engine listening on ${HOST}:${PORT}`);
   startFeeds().catch((err) => console.warn("[feeds] startFeeds failed:", err && err.message));
   startReportCleanupJob();
 });
