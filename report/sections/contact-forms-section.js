@@ -28,11 +28,11 @@ export function renderContactFormsSection(result) {
   const formCards = forms.map((f) => `
     <article class="form-card ${f.action_probe?.verdict === "broken" ? "form-card--bad" : "form-card--ok"}">
       <div class="form-card__top">
-        <strong>${esc(f.plugin || "Contact form")}</strong>
+        <strong>${esc(f.plugin_id || f.plugin || "Contact form")}</strong>
         <span>${esc(probeLabel(f.action_probe))}</span>
       </div>
       <div class="form-card__url"><a href="${esc(f.page_url)}" target="_blank" rel="noopener">${esc(f.page_url)}</a></div>
-      <div class="form-card__meta">${esc((f.method || "get").toUpperCase())} · ${f.field_count} field(s)${f.has_email ? " · email" : ""}${f.has_message ? " · message" : ""}${f.captcha?.length ? ` · ${esc(f.captcha.join(", "))}` : ""}</div>
+      <div class="form-card__meta">${esc((f.method || "get").toUpperCase())} · ${f.field_count} field(s)${f.has_email ? " · email" : ""}${f.has_message ? " · message" : ""}${f.captcha?.length ? ` · ${esc(f.captcha.join(", "))}` : ""}${f.instances_count > 1 ? ` · Found on ${f.instances_count} pages` : ""}</div>
       <div class="form-card__action">${esc(f.action_url || "same page")}</div>
     </article>`).join("");
 

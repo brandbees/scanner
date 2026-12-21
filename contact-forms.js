@@ -12,7 +12,7 @@ const FETCH_HEADER_SETS = [
   { "user-agent": "Mozilla/5.0", accept: "text/html,*/*" },
 ];
 
-const CONTACT_PATH_RE = /\/(contact|contact-us|contactus|get-in-touch|getintouch|enquiry|enquire|inquiry|quote|request-a-quote|support|hello|reach-us)(\/|$|\?)/i;
+const CONTACT_PATH_RE = /\/(contact|contact-us|contactus|get-in-touch|getintouch|enquiry|enquire|inquiry|quote|request-a-quote|support|hello|reach-us|audit|demo|scanner|site-health-check|health-check|get-started)(\/|$|\?)/i;
 const CONTACT_HINT_RE = /\b(contact|enquiry|enquire|inquiry|get in touch|request a quote|quote request|message us|write to us)\b/i;
 const SEARCH_HINT_RE = /\b(search|query)\b/i;
 const LOGIN_HINT_RE = /\b(login|log-in|signin|sign-in|register|signup|sign-up|password)\b/i;
@@ -122,38 +122,76 @@ function classifyForm($, form, pageUrl, fields) {
   if (fields.length && fields.every((f) => f.type === "checkbox") && /search|asp_gen/.test(`${blob} ${names}`)) return "search";
   if (NEWSLETTER_HINT_RE.test(blob) && hasEmail && !hasMessage && !hasPhone) return "newsletter";
   if (COMMENT_HINT_RE.test(blob) && !CONTACT_HINT_RE.test(blob)) return "comment";
+  if (/\b(lead|contact|quote|gform_wrapper|wpcf7|wpforms)\b/.test(blob) && (hasEmail || hasMessage || hasName)) return "contact";
   if (CONTACT_HINT_RE.test(blob) && (hasEmail || hasMessage || hasName || hasPhone)) return "contact";
   if (hasMessage && (hasEmail || hasName || hasPhone)) return "contact";
   if (hasEmail && (hasName || hasPhone) && fields.length >= 2) return "contact";
   return "other";
 }
 
-function dedupeForms(forms) {
-  const seen = new Set();
-  const out = [];
-  for (const form of forms) {
-    const key = [
-      form.page_url,
-      form.kind,
-      form.method,
-      form.action_url,
-      (form.fields || []).map((f) => `${f.type}:${f.name}`).join(","),
-    ].join("|");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(form);
+function actionPath(url) {
+  try {
+    return new URL(url).pathname.replace(/\/$/, "") || "/";
+  } catch {
+    return String(url || "");
   }
-  return out;
+}
+
+function pluginFormId($, form, plugin) {
+  const id = String($(form).attr("id") || "");
+  const cls = String($(form).attr("class") || "");
+  const wrapId = String($(form).closest("[id*='gform_wrapper'], [id*='wpforms'], [id^='gf_']").attr("id") || "");
+  const hay = `${id} ${cls} ${wrapId}`;
+  const gravity = hay.match(/gform(?:_wrapper)?_(\d+)/i) || hay.match(/\bgf_(\d+)\b/i);
+  if (gravity) return `gravity-forms:gf_${gravity[1]}`;
+  const cf7Class = cls.match(/wpcf7-f(\d+)/i);
+  const cf7Hidden = String($(form).find('input[name="_wpcf7"]').attr("value") || "").trim();
+  if (cf7Class) return `cf7:${cf7Class[1]}`;
+  if (cf7Hidden) return `cf7:${cf7Hidden}`;
+  const wpforms = hay.match(/wpforms(?:-form)?-(\d+)/i);
+  if (wpforms) return `wpforms:${wpforms[1]}`;
+  if (id) return `${plugin || "form"}:${id}`;
+  return null;
+}
+
+function formFingerprint(form) {
+  if (form.plugin_id) return form.plugin_id;
+  const names = [...new Set((form.fields || []).map((f) => f.name).filter(Boolean))].sort().join(",");
+  return `${form.kind}|${form.method}|${actionPath(form.action_url)}|${names}`;
+}
+
+function groupForms(forms) {
+  const map = new Map();
+  for (const form of forms) {
+    const fingerprint = formFingerprint(form);
+    const existing = map.get(fingerprint);
+    if (!existing) {
+      map.set(fingerprint, {
+        ...form,
+        fingerprint,
+        pages_found_on: [form.page_url],
+        instances_count: 1,
+      });
+      continue;
+    }
+    if (!existing.pages_found_on.includes(form.page_url)) existing.pages_found_on.push(form.page_url);
+    existing.instances_count = existing.pages_found_on.length;
+  }
+  return [...map.values()];
 }
 
 function detectCaptcha($, form) {
-  const html = $.html(form) || "";
-  const page = $.root().html() || "";
-  const hay = `${html}\n${page}`.toLowerCase();
+  const $form = $(form);
   const markers = [];
-  if (/g-recaptcha|google.com\/recaptcha|grecaptcha/.test(hay)) markers.push("recaptcha");
-  if (/h-captcha|hcaptcha.com/.test(hay)) markers.push("hcaptcha");
-  if (/cf-turnstile|challenges.cloudflare.com\/turnstile/.test(hay)) markers.push("turnstile");
+  if ($form.find(".g-recaptcha, .ginput_recaptcha, [name='g-recaptcha-response'], textarea[name='g-recaptcha-response']").length) {
+    markers.push("recaptcha");
+  }
+  if ($form.find(".h-captcha, [name='h-captcha-response'], textarea[name='h-captcha-response']").length) {
+    markers.push("hcaptcha");
+  }
+  if ($form.find(".cf-turnstile, [name='cf-turnstile-response']").length) {
+    markers.push("turnstile");
+  }
   return markers;
 }
 
@@ -190,15 +228,17 @@ export function extractFormsFromHtml(html, pageUrl) {
     const actionUrl = rawAction && !/^javascript:/i.test(rawAction) && rawAction !== "#"
       ? absUrl(rawAction, pageUrl)
       : pageUrl;
+    const plugin = detectPlugin($, form);
     forms.push({
       page_url: pageUrl,
       index: idx,
       kind,
       id: $(form).attr("id") || null,
+      plugin_id: pluginFormId($, form, plugin),
       method,
       action_raw: rawAction || null,
       action_url: actionUrl || pageUrl,
-      plugin: detectPlugin($, form),
+      plugin,
       captcha: detectCaptcha($, form),
       field_count: fields.length,
       fields: fields.slice(0, 20),
@@ -276,18 +316,26 @@ async function probeActionUrl(actionUrl) {
   return last;
 }
 
-function contactPageCandidates({ homepageUrl, homepageExtract, crawlPages }) {
-  const urls = new Set();
-  for (const href of homepageExtract.contact_links || []) urls.add(href);
-  for (const page of crawlPages || []) {
-    if (page?.url && CONTACT_PATH_RE.test(page.url)) urls.add(page.url);
-  }
-  urls.delete(homepageUrl);
+function normalizePageUrl(url) {
   try {
-    const home = new URL(homepageUrl);
-    urls.delete(`${home.origin}/`);
-  } catch { /* ignore */ }
-  return [...urls].slice(0, 3);
+    const u = new URL(url);
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return String(url || "");
+  }
+}
+
+function extraLeadPageCandidates({ homepageUrl, extracts, crawlPages, alreadyChecked }) {
+  const urls = new Set();
+  for (const ex of extracts) {
+    for (const href of ex.contact_links || []) urls.add(normalizePageUrl(href));
+  }
+  for (const page of crawlPages || []) {
+    if (page?.url && CONTACT_PATH_RE.test(page.url)) urls.add(normalizePageUrl(page.url));
+  }
+  const checked = new Set([...alreadyChecked].map(normalizePageUrl));
+  return [...urls].filter((url) => url && sameSite(url, homepageUrl) && !checked.has(url)).slice(0, 4);
 }
 
 function healthForForm(form, pageUrl) {
@@ -363,22 +411,37 @@ export async function analyzeContactForms({
 
   const pagesChecked = [{ url: homepageUrl, status: 200, source: "homepage" }];
   const extracts = [{ url: homepageUrl, ...homepageExtract }];
+  const checked = new Set([normalizePageUrl(homepageUrl)]);
 
-  const extraUrls = contactPageCandidates({
+  for (const page of crawlPages || []) {
+    const url = page?.url;
+    if (!url || !page._html) continue;
+    const key = normalizePageUrl(url);
+    if (checked.has(key)) continue;
+    checked.add(key);
+    pagesChecked.push({ url, status: page.status_code || 200, source: "crawl", ok: true });
+    extracts.push({ url, ...extractFormsFromHtml(page._html, url) });
+  }
+
+  const extraUrls = extraLeadPageCandidates({
     homepageUrl,
-    homepageExtract,
+    extracts,
     crawlPages,
+    alreadyChecked: checked,
   });
 
   for (const url of extraUrls) {
     const fetched = await fetchHtml(url);
-    pagesChecked.push({ url, status: fetched.status, source: "contact-page", ok: fetched.ok });
+    const finalUrl = fetched.final_url || url;
+    pagesChecked.push({ url: finalUrl, status: fetched.status, source: "lead-page", ok: fetched.ok });
+    checked.add(normalizePageUrl(url));
+    checked.add(normalizePageUrl(finalUrl));
     if (fetched.ok && fetched.html) {
-      extracts.push({ url: fetched.final_url || url, ...extractFormsFromHtml(fetched.html, fetched.final_url || url) });
+      extracts.push({ url: finalUrl, ...extractFormsFromHtml(fetched.html, finalUrl) });
     }
   }
 
-  const forms = dedupeForms(extracts.flatMap((ex) => ex.forms));
+  const forms = groupForms(extracts.flatMap((ex) => ex.forms));
   const contactForms = forms.filter((f) => f.kind === "contact");
   const embeds = extracts.flatMap((ex) => ex.embeds);
   const mailtos = [...new Set(extracts.flatMap((ex) => ex.mailtos))];
@@ -404,10 +467,10 @@ export async function analyzeContactForms({
     for (const issue of healthForForm(form, form.page_url)) pushIssue(issue);
   }
 
-  const contactPagesChecked = pagesChecked.filter((p) => p.source === "contact-page");
-  const contactPageMissingForm = contactPagesChecked.filter((p) => p.ok).filter((p) => {
-    const found = contactForms.some((f) => sameSite(f.page_url, p.url) && (f.page_url === p.url || CONTACT_PATH_RE.test(f.page_url)));
-    const embed = embeds.some((e) => e.page_url === p.url || sameSite(e.page_url, p.url));
+  const contactPagesChecked = pagesChecked.filter((p) => p.source === "lead-page" || CONTACT_PATH_RE.test(p.url || ""));
+  const contactPageMissingForm = contactPagesChecked.filter((p) => p.ok !== false && p.status === 200).filter((p) => {
+    const found = contactForms.some((f) => (f.pages_found_on || [f.page_url]).some((u) => normalizePageUrl(u) === normalizePageUrl(p.url)));
+    const embed = embeds.some((e) => normalizePageUrl(e.page_url) === normalizePageUrl(p.url));
     return !found && !embed;
   });
 
@@ -454,11 +517,16 @@ export async function analyzeContactForms({
     pages_checked: pagesChecked,
     forms_found: forms.length,
     contact_forms: contactForms.length,
+    total_instances: forms.reduce((n, f) => n + (f.instances_count || 1), 0),
     embeds,
     mailtos,
     tels,
     forms: forms.map((f) => ({
       page_url: f.page_url,
+      pages_found_on: (f.pages_found_on || [f.page_url]).slice(0, 20),
+      instances_count: f.instances_count || 1,
+      fingerprint: f.fingerprint || null,
+      plugin_id: f.plugin_id || null,
       kind: f.kind,
       method: f.method,
       action_url: f.action_url,
@@ -475,6 +543,7 @@ export async function analyzeContactForms({
     summary: {
       status,
       contact_forms: contactForms.length,
+      total_instances: contactForms.reduce((n, f) => n + (f.instances_count || 1), 0),
       healthy_actions: healthy,
       broken_actions: broken,
       captcha_forms: contactForms.filter((f) => f.captcha.length).length,

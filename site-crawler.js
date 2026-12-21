@@ -349,6 +349,7 @@ export async function crawlSite(startUrl, opts = {}) {
 
       const pageData = extractPageData(pageUrl, html, depth, htmlTruncated);
       pageData.status_code = statusCode;
+      pageData._html = html;
       if (redirectChain.length > 0) pageData.redirect_chain = redirectChain;
 
       const outbound = pageData._outbound || [];
