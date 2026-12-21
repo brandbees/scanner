@@ -46,6 +46,7 @@ import { buildSeoToolsBundle } from "./seo-tools-bundle.js";
 import { buildReportHtml } from "./report/report-builder.js";
 import { warmScreenshot } from "./report/helpers.js";
 import { fetchRobotsTxt, analyzeRobotsTxt } from "./robots-txt.js";
+import { analyzeContactForms } from "./contact-forms.js";
 
 const PORT = Number(process.env.PORT || 9001);
 const HOST = String(process.env.HOST || "0.0.0.0");
@@ -76,7 +77,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.17";
+const API_VERSION = "2.1.18";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -1378,6 +1379,7 @@ async function runScan(url, options = {}) {
       actionable_tree: null,
       seo_audit: null,
       robots_txt: null,
+      contact_forms: null,
       site_seo: null,
       dns_checks: null,
       hosting_detection: null,
@@ -1977,6 +1979,19 @@ async function runScan(url, options = {}) {
     for (const iss of siteIssuesFromCrawl(siteSeo)) pushIssue(issues, iss);
   }
 
+  let contactForms = null;
+  try {
+    contactForms = await analyzeContactForms({
+      html: text,
+      $,
+      pageUrl: finalUrl,
+      crawlPages: siteSeo?.pages || [],
+    });
+    for (const extra of contactForms.issues || []) pushIssue(issues, extra);
+  } catch (e) {
+    console.warn("[contact-forms] failed:", e && e.message);
+  }
+
   const dnsChecks = moduleBundle.dnsResult?.dnsChecks ?? null;
   if (moduleBundle.dnsResult?.issues) {
     for (const iss of moduleBundle.dnsResult.issues) pushIssue(issues, iss);
@@ -2115,6 +2130,7 @@ async function runScan(url, options = {}) {
     }),
     seo_audit: seoForJson,
     robots_txt: robotsTxt,
+    contact_forms: contactForms,
     site_seo: runFullAnalysis ? siteSeo : null,
     dns_checks: runFullAnalysis ? dnsChecks : null,
     hosting_detection: runFullAnalysis ? hostingDetection : null,

@@ -70,7 +70,7 @@
     <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
     <tbody>
       <tr><td><code>scan_id</code></td><td>string</td><td>UUID for this scan</td></tr>
-      <tr><td><code>api_version</code></td><td>string</td><td>API schema version (e.g. <code>2.1.17</code>)</td></tr>
+      <tr><td><code>api_version</code></td><td>string</td><td>API schema version (e.g. <code>2.1.18</code>)</td></tr>
       <tr><td><code>api_docs_url</code></td><td>string</td><td>URL to this documentation</td></tr>
       <tr><td><code>scan_status</code></td><td>string</td><td>Overall scan outcome — see <a href="#scan-status">scan_status</a> below</td></tr>
       <tr><td><code>site_readiness</code></td><td>object|null</td><td>Live-site check: <code>ready</code>, <code>status</code>, <code>kind</code>, <code>label</code>, <code>message</code>. Also mirrored under <code>scan_quality.site_readiness</code>.</td></tr>
@@ -89,6 +89,7 @@
       <tr><td><code>seo_tools</code></td><td>object</td><td>All SEO module results (see below)</td></tr>
       <tr><td><code>seo_audit</code></td><td>object|null</td><td>Homepage on-page SEO checks + stats</td></tr>
       <tr><td><code>robots_txt</code></td><td>object|null</td><td>robots.txt fetch, RFC 9309 bot matrix (search + AI crawlers), crawl_health, ai_visibility, risks, Sitemap lines</td></tr>
+      <tr><td><code>contact_forms</code></td><td>object|null</td><td>Safe contact-form check: HTML detect + GET action probe. <code>submitted</code> is always false</td></tr>
       <tr><td><code>site_seo</code></td><td>object|null</td><td>Multi-page crawl: pages[], summary, cross_page</td></tr>
       <tr><td><code>schema_by_url</code></td><td>object|null</td><td>Per-URL schema map with <code>page_label</code> (Home for /)</td></tr>
       <tr><td><code>structured_data</code></td><td>object|null</td><td>Homepage JSON-LD validation</td></tr>
@@ -193,6 +194,9 @@
     </tbody>
   </table>
 
+  <h2>contact_forms</h2>
+  <p>Safe check only. The scanner finds contact forms in homepage/contact-page HTML, classifies search/login/newsletter separately, and GET-probes the action URL. It never POSTs or submits. Captcha, missing labels, HTTP actions, broken contact pages, and 404 action URLs are reported. Known embeds (HubSpot, Typeform, etc.) are listed. <code>submitted</code> is always <code>false</code>.</p>
+
   <h2>seo_tools.modules</h2>
   <p>Keys: <code>seo_audit</code>, <code>page_speed_analyzer</code>, <code>sitemap_generator</code>, <code>internal_linking</code>, <code>content_optimization</code>, <code>social_media_integration</code>. Modules with <code>report_visible: false</code> are included in JSON only (not shown in HTML report).</p>
 
@@ -202,7 +206,7 @@
   <h2>Example: successful scan (<code>scan_status: complete</code>)</h2>
   <pre>{
   "scan_id": "43821e3d-d12c-4dd9-8e62-b30768bebea7",
-  "api_version": "2.1.17",
+  "api_version": "2.1.18",
   "scan_status": "complete",
   "url": "https://preferredroofinginc.com/",
   "grade": "C",
@@ -225,7 +229,7 @@
   <p>When the scanner hits a Cloudflare “Verify you are human”, “Just a moment…”, or similar WAF challenge, the HTTP request may still return 200/403 with challenge HTML. The API returns a saved JSON report but marks the scan as blocked so enrichment does not treat it as a real audit.</p>
   <pre>{
   "scan_id": "c4e91a9d-9227-4f50-bd8d-f1bc241e1bc2",
-  "api_version": "2.1.17",
+  "api_version": "2.1.18",
   "scan_status": "blocked",
   "url": "https://example.com/",
   "page_title": "Just a moment...",
@@ -269,7 +273,7 @@
   <h2>Example: placeholder / parking page (<code>scan_status: placeholder</code>)</h2>
   <pre>{
   "scan_id": "63c7ffc6-e82a-4321-8184-48932efec933",
-  "api_version": "2.1.17",
+  "api_version": "2.1.18",
   "scan_status": "placeholder",
   "url": "https://www.doggiedoos.net/",
   "grade": null,
