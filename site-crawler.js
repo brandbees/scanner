@@ -19,7 +19,7 @@
 import { load as cheerioLoad } from "cheerio";
 import { quickSchemaForPage } from "./schema-detect.js";
 import { enrichPageIssues } from "./page-issue-labels.js";
-import { randomBrowserHeaders } from "./scanner-http.js";
+import { randomBrowserHeaders, looksBlocked } from "./scanner-http.js";
 
 const DEFAULT_MAX_PAGES    = 20;
 const DEFAULT_MAX_DEPTH    = 3;
@@ -36,34 +36,53 @@ function normOrigin(url) {
   }
 }
 
-function normUrl(rawUrl, base) {
+function resolveUrl(rawUrl, base) {
   try {
     const u = new URL(rawUrl, base);
-    // Drop fragment, normalise trailing slash for deduplication
     u.hash = "";
-    // Remove common tracking params that create duplicate URLs
     for (const p of ["utm_source","utm_medium","utm_campaign","utm_content","utm_term","fbclid","gclid","ref","_ga"]) {
       u.searchParams.delete(p);
     }
-    let s = u.toString();
-    // Normalise trailing slash on pathname only (keep query strings)
-    if (u.search === "" && u.pathname !== "/" && s.endsWith("/")) s = s.slice(0, -1);
-    return s;
+    return u.toString();
   } catch {
     return null;
   }
 }
 
-function stripTagsForWordCount(html) {
-  return String(html || "")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ");
+/** Dedupe key only — keep the fetched href (including trailing slash) intact. */
+function normUrl(rawUrl, base) {
+  const s = resolveUrl(rawUrl, base);
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    if (u.search === "" && u.pathname !== "/" && u.pathname.endsWith("/")) {
+      u.pathname = u.pathname.replace(/\/+$/, "") || "/";
+    }
+    return u.toString();
+  } catch {
+    return s;
+  }
 }
 
 function countWords(text) {
   return String(text || "").trim().split(/\s+/).filter(Boolean).length;
+}
+
+function visibleWordCount($, html) {
+  try {
+    const clone = $("body").clone();
+    clone.find("script, style, noscript").remove();
+    return countWords(clone.text());
+  } catch {
+    return countWords(String(html || "").replace(/<[^>]+>/g, " "));
+  }
+}
+
+function isUnverifiedPage(statusCode, html) {
+  if (looksBlocked(statusCode, html)) return true;
+  if (statusCode >= 200 && statusCode < 300 && statusCode !== 200 && statusCode !== 203) return true;
+  if (!html || String(html).trim().length < 120) return true;
+  return false;
 }
 
 function normalizeTextForHash(text) {
@@ -116,7 +135,7 @@ function extractPageData(url, html, depth) {
   const robotsMeta = ($('meta[name="robots"]').attr("content") || "").toLowerCase().trim();
   const h1Count = $("h1").length;
   const hasH1 = h1Count > 0;
-  const wordCount = countWords(stripTagsForWordCount($("body").html() || html));
+  const wordCount = visibleWordCount($, html);
   const metaNorm = normalizeTextForHash(metaDesc);
 
   const origin = normOrigin(url);
@@ -240,6 +259,7 @@ export async function crawlSite(startUrl, opts = {}) {
   const visited   = new Set();    // normalised URLs we've fetched
   const queued    = new Set();    // normalised URLs we plan to fetch
   const brokenLinks = [];         // { found_on, broken_url, status_code }
+  const blockedPages = [];        // challenge / 202 / empty HTML — not SEO-audited
   const redirectChains = [];
   const pages = [];               // final page data objects (no _outbound)
 
@@ -276,7 +296,14 @@ export async function crawlSite(startUrl, opts = {}) {
         redirectChains.push({ from: url, to: finalUrl, chain: redirectChain });
       }
 
-      if (!html) continue;
+      if (isUnverifiedPage(statusCode, html)) {
+        blockedPages.push({
+          url: finalUrl || url,
+          status_code: statusCode,
+          found_on: foundOn || null,
+        });
+        continue;
+      }
 
       // Prefer the canonical final URL; skip if we already stored this page.
       const pageUrl = finalUrl || url;
@@ -293,14 +320,15 @@ export async function crawlSite(startUrl, opts = {}) {
       // Enqueue newly discovered internal links
       if (depth < maxDepth && visited.size + queue.length < maxPages * 2) {
         for (const href of outbound) {
+          const fetchUrl = resolveUrl(href, finalUrl || url);
           const n = normUrl(href, finalUrl || url);
-          if (!n) continue;
-          if (!n.startsWith(origin)) continue;
+          if (!fetchUrl || !n) continue;
+          if (!fetchUrl.startsWith(origin)) continue;
           // Skip common non-page paths
           if (/\.(jpg|jpeg|png|gif|svg|webp|ico|css|js|woff|woff2|ttf|otf|pdf|zip|xml|json)(\?|$)/i.test(n)) continue;
           if (!queued.has(n) && !visited.has(n)) {
             queued.add(n);
-            queue.push({ url: n, depth: depth + 1, from: finalUrl || url });
+            queue.push({ url: fetchUrl, depth: depth + 1, from: finalUrl || url });
           }
         }
       }
@@ -363,6 +391,7 @@ export async function crawlSite(startUrl, opts = {}) {
     pages_missing_meta:     missingMetaPages.length,
     pages_noindex:          noindexPages.length,
     pages_missing_h1:       missingH1Pages.length,
+    pages_blocked:          blockedPages.length,
     crawl_time_ms:          Date.now() - startTime,
     timed_out:              (Date.now() - startTime) >= hardTimeout,
   };
@@ -379,6 +408,7 @@ export async function crawlSite(startUrl, opts = {}) {
       noindex_pages:     noindexPages,
       missing_h1_pages:  missingH1Pages,
       missing_meta_pages: missingMetaPages,
+      blocked_pages:     blockedPages,
     },
     summary,
   };
@@ -432,6 +462,17 @@ export function siteIssuesFromCrawl(siteSeo) {
         label: `Shared meta pattern ${i + 1}`,
         urls: d.urls || [],
       })),
+    });
+  }
+
+  if ((summary.pages_blocked || 0) >= 3) {
+    issues.push({
+      category: "seo",
+      severity: "low",
+      title: "Several crawled pages were blocked or unverified",
+      evidence: `${summary.pages_blocked} URL(s) returned a bot challenge, HTTP 202, or empty HTML and were excluded from SEO tag checks.`,
+      recommendation: "Allow-list the scanner or re-check those URLs manually. Blocked responses are not treated as missing titles, meta, or H1s.",
+      affected_urls: (cross_page.blocked_pages || []).map((p) => p.url).filter(Boolean),
     });
   }
 

@@ -275,7 +275,7 @@ export function buildExecutiveSummary(result, actionPlan) {
 
   return {
     headline: totalMajor > 0
-      ? (actionPlan || []).some((a) => a.category === "seo")
+      ? ((actionPlan || [])[0]?.category === "seo")
         ? `${totalMajor} priority fix${totalMajor > 1 ? "es" : ""} — SEO gaps may be handing traffic to competitors`
         : `${totalMajor} priority fix${totalMajor > 1 ? "es" : ""} to protect rankings & trust`
       : `Your site is healthy — here's how to make it exceptional`,

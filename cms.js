@@ -329,9 +329,13 @@ function detectTechnologies({ html, $, headers, isWordPress = false, detectedCms
     if (/\/plugins\/woocommerce\//i.test(html) || /woocommerce_params|wc-cart-fragments/i.test(html)) {
       pushUnique(tech, (t) => t.name === "WooCommerce", { name: "WooCommerce", category: "eCommerce", version: null });
     }
-    // Yoast SEO: require plugin path or distinctive variable
-    if (/\/plugins\/wordpress-seo\//i.test(html) || /yoast_wpseo|wpseo_frontend|YoastSEO/i.test(html)) {
-      pushUnique(tech, (t) => t.name === "Yoast SEO", { name: "Yoast SEO", category: "SEO plugin", version: null });
+    // Yoast SEO: plugin path, JS vars, or the public HTML comment Yoast injects
+    if (/\/plugins\/wordpress-seo\//i.test(html) || /yoast_wpseo|wpseo_frontend|YoastSEO|Yoast SEO plugin/i.test(html)) {
+      const yoastVer = (html.match(/Yoast SEO plugin v([\d.]+)/i) || [])[1] || null;
+      pushUnique(tech, (t) => t.name === "Yoast SEO", { name: "Yoast SEO", category: "SEO plugin", version: yoastVer });
+    }
+    if (/window\.adthrive|adthrive\.com|["']implementation["']\s*:\s*["']raptive["']/i.test(html)) {
+      pushUnique(tech, (t) => t.name === "Raptive", { name: "Raptive (AdThrive)", category: "Advertising", version: null });
     }
     // Rank Math
     if (/\/plugins\/seo-by-rank-math\//i.test(html) || /rankMath|rank-math-schema/i.test(html)) {
@@ -369,8 +373,8 @@ export async function detectCms({ html, $, headers, finalUrl }) {
       version: null,
       theme: null,
       plugins: [],
-      rest_api_enabled: false,
-      xmlrpc_enabled: false,
+      rest_api_enabled: "unknown",
+      xmlrpc_enabled: "unknown",
     },
     technologies: [],
     findings: [],   // soft findings to merge into the issue list
@@ -389,6 +393,16 @@ export async function detectCms({ html, $, headers, finalUrl }) {
     const { plugins: namedPlugins, theme: namedTheme } = await resolveWordPressDisplayNames(sortedPlugins, rawTheme, 5);
     result.wordpress.plugins = namedPlugins;
     if (namedTheme) result.wordpress.theme = namedTheme;
+    if (/Yoast SEO plugin/i.test(html) && !result.wordpress.plugins.some((p) => p.slug === "wordpress-seo")) {
+      const yoastVer = (html.match(/Yoast SEO plugin v([\d.]+)/i) || [])[1] || null;
+      result.wordpress.plugins.push({
+        slug: "wordpress-seo",
+        version: yoastVer,
+        source: "html_comment",
+        name: "Yoast SEO",
+        name_source: "html_comment",
+      });
+    }
 
     // Confirm version & probe REST/XMLRPC. Capped to keep scans snappy.
     let parsed = null;
@@ -429,13 +443,13 @@ export async function detectCms({ html, $, headers, finalUrl }) {
           }
         }
       }
-      const restRoot = probeSets.map((p) => p.restRoot).find(Boolean);
-      if (restRoot && (restRoot.status === 200 || restRoot.status === 404)) {
-        // 200 is the normal case; 404 with proper headers can also indicate an
-        // existing endpoint that gates anonymous access. Mark detected.
-        if (restRoot.status === 200 || restRoot.headers.get("x-wp-total") !== null) {
-          result.wordpress.rest_api_enabled = true;
-        }
+      const restProbes = probeSets.map((p) => p.restRoot).filter(Boolean);
+      if (restProbes.some((r) => r.status === 200 || r.headers.get("x-wp-total") !== null)) {
+        result.wordpress.rest_api_enabled = true;
+      } else if (restProbes.length && restProbes.every((r) => r.status === 404 || r.status === 410)) {
+        result.wordpress.rest_api_enabled = false;
+      } else {
+        result.wordpress.rest_api_enabled = "unknown";
       }
       const xmlrpcProbe = probeSets.find((p) => p.xmlrpc && (p.xmlrpc.status === 200 || p.xmlrpc.status === 405));
       const xmlrpc = xmlrpcProbe ? xmlrpcProbe.xmlrpc : null;
@@ -448,6 +462,13 @@ export async function detectCms({ html, $, headers, finalUrl }) {
           evidence: `xmlrpc.php is reachable at ${(xmlrpcProbe && xmlrpcProbe.base) || primaryBase}/xmlrpc.php (HTTP ${xmlrpc.status}). XML-RPC is a common brute-force and amplification target.`,
           recommendation: "Disable XML-RPC if you do not need it (block via firewall, .htaccess, or a security plugin).",
         });
+      } else {
+        const xmlrpcProbes = probeSets.map((p) => p.xmlrpc).filter(Boolean);
+        if (xmlrpcProbes.length && xmlrpcProbes.every((r) => r.status === 404 || r.status === 410)) {
+          result.wordpress.xmlrpc_enabled = false;
+        } else {
+          result.wordpress.xmlrpc_enabled = "unknown";
+        }
       }
     }
 
