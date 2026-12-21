@@ -62,6 +62,7 @@ function countWords(text) {
  * @param {number} opts.scriptCount
  * @param {boolean} opts.hasRobots
  * @param {boolean} opts.hasSitemap
+ * @param {object} [opts.robotsTxt]
  */
 export function runSeoAudit(opts) {
   const {
@@ -79,6 +80,7 @@ export function runSeoAudit(opts) {
     scriptCount,
     hasRobots,
     hasSitemap,
+    robotsTxt = null,
   } = opts;
 
   const checks = [];
@@ -353,6 +355,53 @@ export function runSeoAudit(opts) {
 
   // ── Technical / crawl hints ───────────────────────────────────────────────
   push("crawl", "robots_txt", "robots.txt reachability", hasRobots ? "pass" : "warn", hasRobots ? "robots.txt responded successfully." : "robots.txt was not reachable from the site root.", "Publish a robots.txt at /robots.txt with sensible directives.");
+  if (robotsTxt?.exists) {
+    const googleBlocked = robotsTxt.crawl_health?.googlebot_home === false;
+    push(
+      "crawl",
+      "robots_googlebot",
+      "Googlebot homepage access",
+      googleBlocked ? "fail" : "pass",
+      googleBlocked
+        ? `Googlebot cannot fetch ${robotsTxt.homepage_path || "/"}${robotsTxt.bots?.find((b) => b.id === "googlebot")?.winning_rule ? ` (${robotsTxt.bots.find((b) => b.id === "googlebot").winning_rule.text})` : ""}.`
+        : "Googlebot is allowed to fetch the scanned URL.",
+      googleBlocked ? "Allow Googlebot to crawl the homepage. Disallow is not noindex." : null,
+    );
+    const assetsBlocked = !!robotsTxt.crawl_health?.assets_blocked;
+    push(
+      "crawl",
+      "robots_assets",
+      "CSS / JavaScript crawl access",
+      assetsBlocked ? "fail" : "pass",
+      assetsBlocked
+        ? "Googlebot is blocked from one or more CSS/JS paths, which can break rendering."
+        : "Googlebot can fetch common CSS and JavaScript paths.",
+      assetsBlocked ? "Allow Googlebot to crawl CSS and JS files." : null,
+    );
+    const aiBlocked = (robotsTxt.bots || []).filter((b) => b.family === "ai_search" && b.allowed_home === false);
+    push(
+      "crawl",
+      "robots_ai_search",
+      "AI search crawler access",
+      aiBlocked.length ? "warn" : "pass",
+      aiBlocked.length
+        ? `${aiBlocked.map((b) => b.name).join(", ")} cannot fetch the homepage.`
+        : "ChatGPT, Perplexity, and Claude search crawlers are allowed, or no robots rule blocks them.",
+      aiBlocked.length ? "Allow AI search crawlers if you want citations in answer engines. Training-bot blocks are separate." : null,
+    );
+    if (hasSitemap) {
+      push(
+        "crawl",
+        "robots_sitemap_line",
+        "Sitemap declared in robots.txt",
+        robotsTxt.sitemap_declared ? "pass" : "warn",
+        robotsTxt.sitemap_declared
+          ? `robots.txt lists ${robotsTxt.sitemaps.length} sitemap URL(s).`
+          : "sitemap.xml is reachable, but robots.txt has no Sitemap: line.",
+        robotsTxt.sitemap_declared ? null : "Add Sitemap: with the full sitemap URL.",
+      );
+    }
+  }
   push("crawl", "sitemap", "XML sitemap reachability", hasSitemap ? "pass" : "warn", hasSitemap ? "sitemap.xml responded successfully." : "sitemap.xml was not reachable from the site root.", "Publish /sitemap.xml and submit in Google Search Console.");
 
   const hreflangs = $('link[rel="alternate"][hreflang]').toArray().length;
