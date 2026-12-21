@@ -358,16 +358,23 @@ async function fetchTextWithTiming(targetUrl) {
 }
 
 async function checkUrlExists(targetUrl) {
-  try {
-    const r = await fetch(targetUrl, {
-      method: "GET",
-      redirect: "follow",
-      headers: SCANNER_FETCH_HEADERS,
-    });
-    return r.status >= 200 && r.status < 400 && r.status !== 202;
-  } catch {
-    return false;
+  // CDN/origin flakes (HTTP 520/5xx/202) should not mark robots/sitemap missing
+  // after a single failed try.
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const r = await fetch(targetUrl, {
+        method: "GET",
+        redirect: "follow",
+        headers: SCANNER_FETCH_HEADERS,
+      });
+      if (r.status >= 200 && r.status < 400 && r.status !== 202) return true;
+      if (r.status === 404 || r.status === 410) return false;
+    } catch {
+      // retry transient network errors
+    }
+    if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
   }
+  return false;
 }
 
 function detectScanValidity({ response, text, finalUrl }) {

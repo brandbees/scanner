@@ -79,6 +79,18 @@ async function tryFetch(url, opts = {}) {
   }
 }
 
+function probeIsDefinitive(probe) {
+  if (!probe) return false;
+  return [200, 401, 403, 404, 405, 410].includes(Number(probe.status));
+}
+
+async function probeWithFallback(url, timeoutMs) {
+  const head = await tryFetch(url, { method: "HEAD", timeoutMs });
+  if (probeIsDefinitive(head)) return head;
+  const get = await tryFetch(url, { method: "GET", timeoutMs });
+  return get || head;
+}
+
 function detectWordPressBasic({ html, $ }) {
   const generator = $('meta[name="generator"]').attr("content") || "";
   const wpHints = [
@@ -417,8 +429,8 @@ export async function detectCms({ html, $, headers, finalUrl }) {
         needsVersion ? tryFetch(`${base}/?feed=rss2`, { timeoutMs: 5000 }) : null,
         // readme.html: only useful if not blocked (many security-conscious sites block it)
         needsVersion ? tryFetch(`${base}/readme.html`, { timeoutMs: 4000 }) : null,
-        tryFetch(`${base}/wp-json/`, { method: "HEAD", timeoutMs: 4000 }),
-        tryFetch(`${base}/xmlrpc.php`, { method: "HEAD", timeoutMs: 4000 }),
+        probeWithFallback(`${base}/wp-json/`, 4000),
+        probeWithFallback(`${base}/xmlrpc.php`, 4000),
         ]);
         return { base, rss, readme, restRoot, xmlrpc };
       }));

@@ -12,6 +12,21 @@ function esc(v) {
     .replaceAll("'", "&#39;");
 }
 
+function htmlToPlain(html) {
+  return String(html || "")
+    .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, " ")
+    .replace(/<(br|p|div|li)\b[^>]*>/gi, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const SEV_WEIGHT = { critical: 100, high: 70, medium: 40, low: 15 };
 
 // Sales priority: security & SEO fears drive conversions — performance comes after.
@@ -286,7 +301,7 @@ export function buildExecutiveSummary(result, actionPlan) {
         : `${totalMajor} priority fix${totalMajor > 1 ? "es" : ""} to protect rankings & trust`
       : `Your site is healthy — here's how to make it exceptional`,
     paragraph: paragraphHtml,
-    paragraph_plain: paragraphHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+    paragraph_plain: htmlToPlain(paragraphHtml),
     highlights,
     top_priorities: topTitles,
     grade: result.grade || null,
