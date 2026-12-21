@@ -10,6 +10,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Keep CI on GitHub-hosted runners so PR code never runs on the production VPS.
 jobs:
   syntax:
     name: Syntax check

@@ -9,33 +9,22 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+# Self-hosted only for trusted main / manual runs — never for fork PRs.
 jobs:
   deploy:
-    name: Build & deploy to VPS
-    runs-on: ubuntu-latest
+    name: Build & deploy on VPS runner
+    runs-on: [self-hosted, linux, scanner-prod]
     environment: production
     steps:
       - uses: actions/checkout@v4
 
-      - name: Start SSH agent
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
-
-      - name: Add VPS host key
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
-
-      - name: Rsync code to VPS
+      - name: Sync to app directory (preserve secrets)
         env:
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          APP_DIR: /home/admin/scanner-engine
         run: |
           set -euo pipefail
-          rsync -az --delete \
+          mkdir -p "$APP_DIR"
+          rsync -a --delete \
             --exclude '.git/' \
             --exclude 'node_modules/' \
             --exclude '.env' \
@@ -45,15 +34,10 @@ jobs:
             --filter 'P scanner-rebuild.env' \
             --filter 'P .env' \
             --filter 'P .env.*' \
-            -e "ssh -o StrictHostKeyChecking=yes" \
-            ./ "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
+            ./ "$APP_DIR/"
 
-      - name: Remote docker rebuild + health check
-        env:
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      - name: Rebuild container + health check
         run: |
           set -euo pipefail
-          ssh "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "chmod +x '${DEPLOY_PATH}/scripts/deploy-remote.sh' && APP_DIR='${DEPLOY_PATH}' bash '${DEPLOY_PATH}/scripts/deploy-remote.sh'"
+          chmod +x /home/admin/scanner-engine/scripts/deploy-remote.sh
+          APP_DIR=/home/admin/scanner-engine bash /home/admin/scanner-engine/scripts/deploy-remote.sh

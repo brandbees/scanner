@@ -23,27 +23,20 @@ docker run --rm -p 9001:9001 --env-file .env brandbees-scanner-v2
 
 ## GitHub flow
 
-| Branch / event | Action |
-|----------------|--------|
-| PR → `main` | CI: `node --check` + Docker build |
-| Push → `main` | CI + deploy to production VPS |
-| Manual | Actions → **Deploy production** → Run workflow |
+| Branch / event | Action | Runner |
+|----------------|--------|--------|
+| PR → `main` | CI: `node --check` + Docker build | GitHub-hosted (`ubuntu-latest`) |
+| Push → `main` | CI + deploy | Deploy on **self-hosted** `scanner-prod` |
+| Manual | Actions → **Deploy production** | same VPS runner |
 
-### Required GitHub secrets (`Settings → Secrets and variables → Actions`)
+CI intentionally stays on GitHub-hosted runners so untrusted PR code never executes on the production VPS.
 
-| Secret | Example |
-|--------|---------|
-| `DEPLOY_HOST` | `92.113.149.240` |
-| `DEPLOY_USER` | `admin` |
-| `DEPLOY_PATH` | `/home/admin/scanner-engine` |
-| `DEPLOY_SSH_KEY` | private key that can SSH as `DEPLOY_USER` |
+### Self-hosted runner
 
-Also create environment **production** (optional protection rules).
+- Host: production VPS (`admin`)
+- Labels: `self-hosted`, `linux`, `scanner-prod`
+- App path: `/home/admin/scanner-engine`
+- Env file (not in git): `/home/admin/scanner-engine/scanner-rebuild.env`
+- No `DEPLOY_SSH_KEY` secret required
 
-VPS pe pehle se `scanner-rebuild.env` hona chahiye (token / profile). Yeh file commit mat karo.
-
-### VPS one-time
-
-Deploy key / user key GitHub Actions se SSH allow karein. Env file path default:
-
-`/home/admin/scanner-engine/scanner-rebuild.env`
+Optional: GitHub Environment **production** (approval rules).
