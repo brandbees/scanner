@@ -71,6 +71,11 @@ export const PAGE_ISSUE_META = {
     severity: "high",
     fix: "Check that the URL returns valid HTML.",
   },
+  body_unverified: {
+    label: "Page body could not be verified",
+    severity: "low",
+    fix: "Re-check this URL manually. The HTML was too large to confirm H1, word count, or links.",
+  },
 };
 
 export function enrichPageIssues(codes) {
