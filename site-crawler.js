@@ -89,6 +89,36 @@ function normalizeTextForHash(text) {
   return String(text || "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+// Keep enough HTML for <head> SEO tags and the start of <body> (H1/links/words).
+// A hard prefix cap used to drop <body> on large WP pages whose CSS/JS filled the first 600 KB.
+const MAX_HTML_CHARS = 2_500_000;
+const BODY_KEEP_CHARS = 800_000;
+const HARD_HTML_CHARS = 8_000_000;
+
+function clipHtmlForParse(raw) {
+  const s = String(raw || "");
+  if (s.length <= MAX_HTML_CHARS) return { html: s, truncated: false };
+
+  const bodyMatch = s.match(/<body(\s|>)/i);
+  const bodyAt = bodyMatch ? bodyMatch.index : -1;
+
+  if (bodyAt >= 0 && bodyAt < MAX_HTML_CHARS) {
+    return { html: s.slice(0, MAX_HTML_CHARS), truncated: true };
+  }
+
+  if (bodyAt >= 0) {
+    const head = s.slice(0, Math.min(bodyAt, HARD_HTML_CHARS));
+    const body = s.slice(bodyAt, bodyAt + BODY_KEEP_CHARS);
+    return { html: head + body, truncated: true };
+  }
+
+  return { html: s.slice(0, MAX_HTML_CHARS), truncated: true };
+}
+
+function htmlHasBody(html) {
+  return /<body(\s|>)/i.test(String(html || ""));
+}
+
 async function fetchPage(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), PAGE_FETCH_TIMEOUT);
@@ -96,6 +126,7 @@ async function fetchPage(url) {
   let finalUrl = url;
   let statusCode = 0;
   let html = "";
+  let htmlTruncated = false;
   try {
     const res = await fetch(url, {
       signal: ctrl.signal,
@@ -110,7 +141,9 @@ async function fetchPage(url) {
       const ct = (res.headers.get("content-type") || "").toLowerCase();
       if (ct.includes("html")) {
         const raw = await res.text();
-        html = raw.length > 600_000 ? raw.slice(0, 600_000) : raw;
+        const clipped = clipHtmlForParse(raw);
+        html = clipped.html;
+        htmlTruncated = clipped.truncated;
       }
     }
   } catch {
@@ -118,10 +151,10 @@ async function fetchPage(url) {
   } finally {
     clearTimeout(timer);
   }
-  return { url, finalUrl, statusCode, html, redirectChain };
+  return { url, finalUrl, statusCode, html, htmlTruncated, redirectChain };
 }
 
-function extractPageData(url, html, depth) {
+function extractPageData(url, html, depth, htmlTruncated = false) {
   let $ = null;
   try {
     $ = cheerioLoad(html);
@@ -157,6 +190,7 @@ function extractPageData(url, html, depth) {
   });
 
   const pageIssues = [];
+  const bodyUnverified = Boolean(htmlTruncated) && !htmlHasBody(html);
   if (!title) pageIssues.push("missing_title");
   else if (title.length > 65) pageIssues.push("title_too_long");
   else if (title.length < 10) pageIssues.push("title_too_short");
@@ -164,7 +198,9 @@ function extractPageData(url, html, depth) {
   if (!metaDesc) pageIssues.push("missing_meta_description");
   else if (metaDesc.length > 170) pageIssues.push("meta_desc_too_long");
 
-  if (!hasH1) pageIssues.push("missing_h1");
+  if (bodyUnverified) {
+    pageIssues.push("body_unverified");
+  } else if (!hasH1) pageIssues.push("missing_h1");
   else if (h1Count > 1) pageIssues.push("multiple_h1");
 
   if (!canonical) pageIssues.push("missing_canonical");
@@ -180,7 +216,7 @@ function extractPageData(url, html, depth) {
     }
   }
   if (/noindex/.test(robotsMeta)) pageIssues.push("noindex");
-  if (wordCount < 100 && wordCount > 0) pageIssues.push("thin_content");
+  if (!bodyUnverified && wordCount < 100 && wordCount > 0) pageIssues.push("thin_content");
 
   // True DOM-order heading hierarchy check.
   const headingOrder = $("h1,h2,h3,h4,h5,h6").toArray().map((el) => {
@@ -188,10 +224,12 @@ function extractPageData(url, html, depth) {
     const level = Number(tag.replace("h", "")) || 0;
     return { level, text: $(el).text().replace(/\s+/g, " ").trim().slice(0, 80) };
   }).filter((h) => h.level >= 1 && h.level <= 6);
-  for (let i = 1; i < headingOrder.length; i++) {
-    if (headingOrder[i].level - headingOrder[i - 1].level > 1) {
-      pageIssues.push("heading_hierarchy_skip");
-      break;
+  if (!bodyUnverified) {
+    for (let i = 1; i < headingOrder.length; i++) {
+      if (headingOrder[i].level - headingOrder[i - 1].level > 1) {
+        pageIssues.push("heading_hierarchy_skip");
+        break;
+      }
     }
   }
 
@@ -280,7 +318,7 @@ export async function crawlSite(startUrl, opts = {}) {
       ),
     );
 
-    for (const { url, finalUrl, statusCode, html, redirectChain, depth, foundOn } of fetched) {
+    for (const { url, finalUrl, statusCode, html, htmlTruncated, redirectChain, depth, foundOn } of fetched) {
       const normKey = normUrl(url, url) || url;
       const finalKey = normUrl(finalUrl || url, finalUrl || url) || finalUrl || url;
       if (visited.has(normKey) || visited.has(finalKey)) continue;
@@ -309,7 +347,7 @@ export async function crawlSite(startUrl, opts = {}) {
       const pageUrl = finalUrl || url;
       if (pages.some((p) => (normUrl(p.url, p.url) || p.url) === finalKey)) continue;
 
-      const pageData = extractPageData(pageUrl, html, depth);
+      const pageData = extractPageData(pageUrl, html, depth, htmlTruncated);
       pageData.status_code = statusCode;
       if (redirectChain.length > 0) pageData.redirect_chain = redirectChain;
 

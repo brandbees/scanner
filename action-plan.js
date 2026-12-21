@@ -228,7 +228,13 @@ export function buildExecutiveSummary(result, actionPlan) {
   const weakest = ["security", "seo", "performance"]
     .map((k) => ({ k, v: scores[k] ?? 100 }))
     .sort((a, b) => a.v - b.v)[0];
-  const weakestLabel = { security: "security", seo: "SEO visibility", performance: "site speed" }[weakest.k];
+  const riskLabels = { security: "security", malware: "security", seo: "SEO visibility", performance: "site speed" };
+  const topMajor = (actionPlan || []).find((a) => a.severity === "critical" || a.severity === "high")
+    || (result.issues || []).find((i) => i.severity === "critical" || i.severity === "high");
+  const riskKey = totalMajor > 0
+    ? (topMajor?.category || (actionPlan || [])[0]?.category || weakest.k)
+    : weakest.k;
+  const weakestLabel = riskLabels[riskKey] || riskLabels[weakest.k];
 
   const gradeWord =
     (scores.overall ?? 0) >= 90 ? "excellent" :
