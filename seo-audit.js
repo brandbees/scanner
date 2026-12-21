@@ -7,6 +7,12 @@
  * Core Web Vitals — larger image and slower scans; not enabled here.
  */
 
+function emptyAltNote(empty, emptyLinked) {
+  if (emptyLinked > 0) return "All images have alt attributes.";
+  if (empty > 0) return `All images have alt attributes (${empty} use decorative alt="").`;
+  return "All images have alt attributes.";
+}
+
 function statusRank(s) {
   if (s === "fail") return 0;
   if (s === "warn") return 1;
@@ -14,7 +20,24 @@ function statusRank(s) {
 }
 
 function stripTags(html) {
-  return String(html || "").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ");
+  return String(html || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function visibleWordCount($, html) {
+  try {
+    const clone = $("body").clone();
+    clone.find("script, style, noscript").remove();
+    return countWords(clone.text());
+  } catch {
+    return countWords(stripTags(html));
+  }
 }
 
 function countWords(text) {
@@ -34,6 +57,8 @@ function countWords(text) {
  * @param {boolean} opts.hasH1
  * @param {number} opts.h1Count
  * @param {number} opts.imagesWithoutAlt
+ * @param {number} [opts.imagesEmptyAlt]
+ * @param {number} [opts.imagesEmptyAltLinked]
  * @param {number} opts.scriptCount
  * @param {boolean} opts.hasRobots
  * @param {boolean} opts.hasSitemap
@@ -49,6 +74,8 @@ export function runSeoAudit(opts) {
     hasH1,
     h1Count,
     imagesWithoutAlt,
+    imagesEmptyAlt = 0,
+    imagesEmptyAltLinked = 0,
     scriptCount,
     hasRobots,
     hasSitemap,
@@ -171,8 +198,10 @@ export function runSeoAudit(opts) {
         const j = JSON.parse(raw.trim());
         const collect = (node) => {
           if (!node) return;
-          if (Array.isArray(node)) node.forEach(collect);
-          else if (typeof node === "object" && node["@type"]) {
+          if (Array.isArray(node)) return node.forEach(collect);
+          if (typeof node !== "object") return;
+          if (node["@graph"]) collect(node["@graph"]);
+          if (node["@type"]) {
             const t = node["@type"];
             types = types.concat(Array.isArray(t) ? t : [t]);
           }
@@ -229,11 +258,14 @@ export function runSeoAudit(opts) {
   if (imgTotal > 0) {
     const ratio = imagesWithoutAlt / imgTotal;
     if (imagesWithoutAlt === 0) {
-      push("images", "alt", "Image alt text", "pass", "All images have alt attributes.", null);
+      push("images", "alt", "Image alt text", "pass", emptyAltNote(imagesEmptyAlt, imagesEmptyAltLinked), null);
     } else if (ratio > 0.25) {
-      push("images", "alt", "Image alt text", "fail", `${imagesWithoutAlt} of ${imgTotal} images lack alt text (${Math.round(ratio * 100)}%).`, "Add concise descriptive alt text for accessibility and image SEO.");
+      push("images", "alt", "Image alt text", "fail", `${imagesWithoutAlt} of ${imgTotal} images have no alt attribute (${Math.round(ratio * 100)}%).`, "Add an alt attribute to every image. Use alt=\"\" only for decorative images.");
     } else {
-      push("images", "alt", "Image alt text", "warn", `${imagesWithoutAlt} of ${imgTotal} images lack alt text.`, "Fill in missing alt attributes.");
+      push("images", "alt", "Image alt text", "warn", `${imagesWithoutAlt} of ${imgTotal} images have no alt attribute.`, "Fill in missing alt attributes.");
+    }
+    if (imagesEmptyAltLinked > 0) {
+      push("images", "alt_linked", "Linked images with empty alt", "fail", `${imagesEmptyAltLinked} image(s) use alt="" inside a link or button with no accessible name.`, "Give linked images descriptive alt text, or add visible/aria text to the link.");
     }
   } else {
     push("images", "alt", "Image alt text", "pass", "No <img> elements on this page.", null);
@@ -263,8 +295,16 @@ export function runSeoAudit(opts) {
   }
 
   // ── Content depth (very rough) ───────────────────────────────────────────
-  const bodyText = stripTags($("body").html() || html);
-  const words = countWords(bodyText);
+  const words = visibleWordCount($, html);
+  const bodyText = (() => {
+    try {
+      const clone = $("body").clone();
+      clone.find("script, style, noscript").remove();
+      return clone.text();
+    } catch {
+      return stripTags($("body").html() || html);
+    }
+  })();
   if (words >= 300) {
     push("content", "word_count", "Visible text depth", "pass", `~${words} words of visible text (rough estimate).`, null);
   } else if (words >= 150) {
@@ -373,6 +413,8 @@ export function runSeoAudit(opts) {
       external_links: external,
       images_total: imgTotal,
       images_missing_alt: imagesWithoutAlt,
+      images_empty_alt: imagesEmptyAlt,
+      images_empty_alt_linked: imagesEmptyAltLinked,
       json_ld_blocks: ldJsonScripts.length,
       json_ld_parse_failures: ldParseFailures,
     },

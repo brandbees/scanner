@@ -341,12 +341,17 @@ async function fetchTextWithTiming(targetUrl) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25000);
   try {
-    const { response, text, attempts, headers_used } = await fetchHtmlResilient(targetUrl, {
+    const { response, text, attempts, headers_used, ttfbMs, totalMs } = await fetchHtmlResilient(targetUrl, {
       signal: controller.signal,
     });
-    const ttfbMs = Date.now() - start;
-    const totalMs = Date.now() - start;
-    return { response, text, ttfbMs, totalMs, fetch_attempts: attempts, headers_used };
+    return {
+      response,
+      text,
+      ttfbMs: ttfbMs ?? (Date.now() - start),
+      totalMs: totalMs ?? (Date.now() - start),
+      fetch_attempts: attempts,
+      headers_used,
+    };
   } finally {
     clearTimeout(timeout);
   }
@@ -359,7 +364,7 @@ async function checkUrlExists(targetUrl) {
       redirect: "follow",
       headers: SCANNER_FETCH_HEADERS,
     });
-    return r.status >= 200 && r.status < 400;
+    return r.status >= 200 && r.status < 400 && r.status !== 202;
   } catch {
     return false;
   }
@@ -377,7 +382,7 @@ function detectScanValidity({ response, text, finalUrl }) {
   const blockers = [];
 
   if (!status || status >= 500) blockers.push("upstream_unreachable");
-  if ([401, 403, 429].includes(status)) blockers.push("access_blocked");
+  if ([202, 401, 403, 429].includes(status)) blockers.push("access_blocked");
   if (status === 503) blockers.push("temporary_protection_or_maintenance");
   if (ct && !ct.includes("html")) blockers.push("non_html_response");
   if (bodyLen < 120) reasons.push("very_low_html_content");
@@ -472,6 +477,7 @@ function computeScores(metrics, issueCountBySeverity, issues = []) {
   if (!metrics.hasH1) seo -= 20;
   if (metrics.h1Count > 1) seo -= 8;
   if (metrics.imagesWithoutAlt > 0) seo -= Math.min(20, metrics.imagesWithoutAlt * 2);
+  if (metrics.imagesEmptyAltLinked > 0) seo -= Math.min(8, metrics.imagesEmptyAltLinked * 2);
   if (!metrics.hasRobots) seo -= 10;
   if (!metrics.hasSitemap) seo -= 10;
 
@@ -958,10 +964,31 @@ function toBranchKey(title) {
     .replace(/^_+|_+$/g, "");
 }
 
+function analyzeImageAlts($) {
+  let missing = 0;
+  let empty = 0;
+  let emptyLinked = 0;
+  $("img").each((_, el) => {
+    const alt = $(el).attr("alt");
+    if (alt === undefined) {
+      missing += 1;
+      return;
+    }
+    if (String(alt).trim()) return;
+    empty += 1;
+    const parent = $(el).parent();
+    const tag = String(parent.get(0)?.tagName || "").toLowerCase();
+    const parentText = parent.text().replace(/\s+/g, " ").trim();
+    if ((tag === "a" || tag === "button") && !parentText) emptyLinked += 1;
+  });
+  return { missing, empty, emptyLinked };
+}
+
 function extractUniqueMatches(text, regex) {
   const out = new Set();
   for (const match of String(text || "").matchAll(regex)) {
-    if (match && match[1]) out.add(String(match[1]).trim());
+    const val = match && (match[1] || match[0]);
+    if (val) out.add(String(val).trim());
   }
   return [...out];
 }
@@ -1432,7 +1459,9 @@ async function runScan(url, options = {}) {
   const h1Count = $("h1").length;
   const hasH1 = h1Count > 0;
   const scriptCount = $("script").length;
-  const imagesWithoutAlt = $("img").toArray().filter((i) => !($(i).attr("alt") || "").trim()).length;
+  const imgAltStats = analyzeImageAlts($);
+  const imagesWithoutAlt = imgAltStats.missing;
+  const imagesEmptyAltLinked = imgAltStats.emptyLinked;
   const wpDetected =
     /wp-content|wp-includes|wordpress/i.test(text) ||
     !!$('meta[name="generator"][content*="WordPress"]').length;
@@ -1443,11 +1472,11 @@ async function runScan(url, options = {}) {
 
   const gaMeasurementIds = extractUniqueMatches(
     pageText,
-    /\bG-[A-Z0-9]{6,}\b/g,
+    /\b(G-[A-Z0-9]{6,})\b/g,
   );
   const gtmContainerIds = extractUniqueMatches(
     pageText,
-    /\bGTM-[A-Z0-9]{4,}\b/g,
+    /\b(GTM-[A-Z0-9]{4,})\b/g,
   );
   const metaPixelIds = extractUniqueMatches(
     pageText,
@@ -1718,6 +1747,16 @@ async function runScan(url, options = {}) {
       affected_urls: [finalUrl],
     });
   }
+  if (imagesEmptyAltLinked > 0) {
+    pushIssue(issues, {
+      category: "seo",
+      severity: "medium",
+      title: "Linked images with empty alt text",
+      evidence: `${imagesEmptyAltLinked} image(s) use alt="" inside a link or button with no accessible name.`,
+      recommendation: "Give linked images descriptive alt text, or add visible/aria text to the link.",
+      affected_urls: [finalUrl],
+    });
+  }
 
   if (ttfbMs > 1500) {
     pushIssue(issues, {
@@ -1886,6 +1925,8 @@ async function runScan(url, options = {}) {
         hasH1,
         h1Count,
         imagesWithoutAlt,
+        imagesEmptyAlt: imgAltStats.empty,
+        imagesEmptyAltLinked,
         scriptCount,
         hasRobots,
         hasSitemap,
@@ -1944,6 +1985,7 @@ async function runScan(url, options = {}) {
       hasH1,
       h1Count,
       imagesWithoutAlt,
+      imagesEmptyAltLinked,
       hasRobots,
       hasSitemap,
       isHttps,
@@ -1993,6 +2035,8 @@ async function runScan(url, options = {}) {
       html_kb: Number((htmlBytes / 1024).toFixed(1)),
       script_count: scriptCount,
       images_without_alt: imagesWithoutAlt,
+      images_empty_alt: imgAltStats.empty,
+      images_empty_alt_linked: imagesEmptyAltLinked,
       tls_days_left: tlsInfo.daysLeft,
       tls_valid_to: tlsInfo.validTo,
       has_robots: hasRobots,

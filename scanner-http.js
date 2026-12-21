@@ -154,9 +154,21 @@ const CHALLENGE_MARKERS = [
 
 /** True when a response looks like an anti-bot challenge / block. */
 export function looksBlocked(status, bodySample) {
-  if ([401, 403, 429, 503].includes(Number(status))) return true;
-  const lower = String(bodySample || "").slice(0, 8000).toLowerCase();
-  return CHALLENGE_MARKERS.some((m) => lower.includes(m));
+  // 202 Accepted is used by some hosts (e.g. SiteGround) as an anti-bot interstitial.
+  if ([202, 401, 403, 429, 503, 520, 521, 522, 523, 524].includes(Number(status))) return true;
+  const body = String(bodySample || "");
+  const lower = body.slice(0, 8000).toLowerCase();
+  if (!CHALLENGE_MARKERS.some((m) => lower.includes(m))) return false;
+  // Cloudflare injects /cdn-cgi/challenge-platform/ on many normal 200 pages.
+  if (
+    Number(status) === 200 &&
+    body.length > 2000 &&
+    /<title[\s>]/i.test(body) &&
+    !/just a moment|checking your browser|attention required|verifying you are human/i.test(lower)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function scoreAttempt(status, text) {
@@ -196,11 +208,14 @@ export async function fetchHtmlResilient(url, opts = {}) {
     const req = { ...base, headers };
     if (proxy) req.dispatcher = proxyDispatcher();
     try {
+      const t0 = Date.now();
       const response = await fetch(url, req);
+      const ttfbMs = Date.now() - t0;
       const text = await response.text();
+      const totalMs = Date.now() - t0;
       const blocked = looksBlocked(response.status, text);
       const label = proxy ? `${profile.name}+proxy` : profile.name;
-      const attempt = { response, text, attempts: attemptNo, headers_used: label, blocked, via_proxy: proxy };
+      const attempt = { response, text, attempts: attemptNo, headers_used: label, blocked, via_proxy: proxy, ttfbMs, totalMs };
       if (!blocked) return attempt;
       if (!best || scoreAttempt(response.status, text) > scoreAttempt(best.response.status, best.text)) {
         best = attempt;

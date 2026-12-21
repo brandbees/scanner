@@ -161,7 +161,10 @@ export async function detectHosting(finalUrl, headers, opts = {}) {
     hosting_type: hostingType,
     hosting_type_label: TYPE_LABELS[hostingType] || TYPE_LABELS.unknown,
     origin_behind_edge: behindEdge,
-    origin_exposed: !behindEdge || !!origin,
+    // True only when the site is not behind an edge/CDN. Provider headers alone
+    // do not mean the origin IP is exposed.
+    origin_exposed: !behindEdge,
+    hosting_header_leaked: Boolean(behindEdge && origin),
     ip_addresses: ips,
     ptr_records: ptrs,
     confidence,
