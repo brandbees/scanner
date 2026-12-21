@@ -22,10 +22,14 @@ fi
 
 echo "==> Replacing container $CONTAINER_NAME"
 docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+# Host network keeps the process on the VPS IPv6 path. Docker bridge is IPv4-only,
+# and SiteGround answers that IPv4 with HTTP 202 captcha on sitemap/wp-json/xmlrpc.
 docker run -d \
   --name "$CONTAINER_NAME" \
   --restart unless-stopped \
-  -p 127.0.0.1:9001:9001 \
+  --network host \
+  -e HOST=127.0.0.1 \
+  -e PORT=9001 \
   -v "$REPORTS_BIND" \
   -v "$FEEDS_VOLUME" \
   --env-file "$ENV_FILE" \
