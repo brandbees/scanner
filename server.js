@@ -77,7 +77,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.18";
+const API_VERSION = "2.1.19";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -1990,6 +1990,9 @@ async function runScan(url, options = {}) {
     for (const extra of contactForms.issues || []) pushIssue(issues, extra);
   } catch (e) {
     console.warn("[contact-forms] failed:", e && e.message);
+  }
+  if (siteSeo?.pages) {
+    for (const page of siteSeo.pages) delete page._html;
   }
 
   const dnsChecks = moduleBundle.dnsResult?.dnsChecks ?? null;
