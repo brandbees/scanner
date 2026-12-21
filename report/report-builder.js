@@ -22,6 +22,7 @@ import { renderSchemaByUrlSection } from "./sections/schema-by-url.js";
 import { renderPagesCollapsibleSection } from "./sections/pages-collapsible.js";
 import { renderMajorIssuesSection } from "./sections/major-issues.js";
 import { renderRobotsSection } from "./sections/robots-section.js";
+import { renderContactFormsSection } from "./sections/contact-forms-section.js";
 
 function scoreLabel(n, type) {
   const labels = {
@@ -50,6 +51,7 @@ function renderReportNav() {
     ["#sec-action", "Action plan"],
     ["#sec-lighthouse", "Lighthouse"],
     ["#sec-robots", "Crawlers"],
+    ["#sec-forms", "Forms"],
     ["#sec-seo-tools", "SEO tools"],
     ["#sec-schema-url", "Schema by URL"],
     ["#sec-page-seo", "Page SEO"],
@@ -290,6 +292,9 @@ export function buildReportHtml(result, opts = {}) {
 
     ${sectionHead("Crawlers", "robots.txt, search engines & AI bots", "Who can fetch this site: Google and Bing, AI answer engines, and model-training bots. Crawl rules, not a noindex switch.", "sec-robots-head")}
     ${renderRobotsSection(result)}
+
+    ${sectionHead("Forms", "Contact forms", "HTML inspection only — we check fields, labels, and whether the form action URL exists. Nothing is submitted.", "sec-forms-head")}
+    ${renderContactFormsSection(result)}
 
     ${sectionHead("SEO", "On-page SEO & structured data", "BrandBees on-page audit — titles, meta, crawl, schema, and content (this is the On-page SEO meter above).", "sec-seo-head")}
     ${renderSeoToolsSection(seoTools)}

@@ -436,4 +436,16 @@ table.data th { font-size: 10px; text-transform: uppercase; letter-spacing: .06e
 .robots-raw { margin-top: 16px; }
 .robots-raw summary { cursor: pointer; font-size: 13px; font-weight: 800; color: var(--brand); }
 .robots-file { margin-top: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.45; background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px; overflow: auto; max-height: 280px; white-space: pre-wrap; word-break: break-word; }
+.forms-board { padding: 22px; margin-bottom: 24px; }
+.forms-board__head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
+.forms-board__lead { margin: 0; font-size: 14px; color: var(--muted); max-width: 64ch; }
+.form-grid { display: grid; gap: 10px; margin-top: 14px; }
+.form-card { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: #fff; }
+.form-card--ok { border-color: #bbf7d0; background: #f7fdf9; }
+.form-card--bad { border-color: #fecaca; background: #fff8f8; }
+.form-card__top { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.form-card__top span { font-weight: 800; color: #166534; }
+.form-card--bad .form-card__top span { color: #b91c1c; }
+.form-card__url, .form-card__action { margin-top: 4px; font-size: 12px; word-break: break-all; }
+.form-card__meta { margin-top: 4px; font-size: 12px; color: #64748b; }
 `;
