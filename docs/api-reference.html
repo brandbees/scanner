@@ -70,7 +70,7 @@
     <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
     <tbody>
       <tr><td><code>scan_id</code></td><td>string</td><td>UUID for this scan</td></tr>
-      <tr><td><code>api_version</code></td><td>string</td><td>API schema version (e.g. <code>2.1.16</code>)</td></tr>
+      <tr><td><code>api_version</code></td><td>string</td><td>API schema version (e.g. <code>2.1.17</code>)</td></tr>
       <tr><td><code>api_docs_url</code></td><td>string</td><td>URL to this documentation</td></tr>
       <tr><td><code>scan_status</code></td><td>string</td><td>Overall scan outcome — see <a href="#scan-status">scan_status</a> below</td></tr>
       <tr><td><code>site_readiness</code></td><td>object|null</td><td>Live-site check: <code>ready</code>, <code>status</code>, <code>kind</code>, <code>label</code>, <code>message</code>. Also mirrored under <code>scan_quality.site_readiness</code>.</td></tr>
@@ -88,6 +88,7 @@
       <tr><td><code>priority_actions</code></td><td>array</td><td>Top 3 legacy priority items</td></tr>
       <tr><td><code>seo_tools</code></td><td>object</td><td>All SEO module results (see below)</td></tr>
       <tr><td><code>seo_audit</code></td><td>object|null</td><td>Homepage on-page SEO checks + stats</td></tr>
+      <tr><td><code>robots_txt</code></td><td>object|null</td><td>robots.txt fetch, RFC 9309 bot matrix (search + AI crawlers), crawl_health, ai_visibility, risks, Sitemap lines</td></tr>
       <tr><td><code>site_seo</code></td><td>object|null</td><td>Multi-page crawl: pages[], summary, cross_page</td></tr>
       <tr><td><code>schema_by_url</code></td><td>object|null</td><td>Per-URL schema map with <code>page_label</code> (Home for /)</td></tr>
       <tr><td><code>structured_data</code></td><td>object|null</td><td>Homepage JSON-LD validation</td></tr>
@@ -95,7 +96,7 @@
       <tr><td><code>hosting_detection</code></td><td>object|null</td><td>Edge CDN, origin provider, hosting_type, PTR, signals</td></tr>
       <tr><td><code>tech_detected</code></td><td>object|null</td><td>CMS, plugins, theme, technologies</td></tr>
       <tr><td><code>dns_checks</code></td><td>object|null</td><td>SPF, DMARC, MX, IPv6</td></tr>
-      <tr><td><code>metrics</code></td><td>object</td><td>ttfb_ms, total_ms, html_kb, script_count, tls_days_left, has_robots, has_sitemap</td></tr>
+      <tr><td><code>metrics</code></td><td>object</td><td>ttfb_ms, total_ms, html_kb, script_count, tls_days_left, has_robots, has_sitemap, robots_googlebot_blocked, robots_assets_blocked</td></tr>
       <tr><td><code>tracking</code></td><td>object</td><td>GA4, GTM, Meta Pixel, Hotjar detection</td></tr>
       <tr><td><code>scan_quality</code></td><td>object</td><td>Fetch validity, blockers, challenge markers, skipped modules — see <a href="#scan-quality">scan_quality</a></td></tr>
       <tr><td><code>report_url</code></td><td>string</td><td>HTML report link</td></tr>
@@ -178,6 +179,20 @@
   "issues": [{ "label": "Missing meta description", "severity": "high", "fix": "…" }]
 }</pre>
 
+  <h2>robots_txt</h2>
+  <p>Fetched from <code>/robots.txt</code> with the same header fallback as sitemap checks. Matching follows RFC 9309: bot-specific group wins over <code>*</code>, longest path wins, Allow wins ties. <code>crawl_health</code> scores search-engine access. <code>ai_visibility</code> scores AI answer-engine access. Blocking training bots such as GPTBot is reported as policy, not an automatic SEO fail.</p>
+  <table>
+    <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><code>exists</code></td><td>boolean</td><td>True when a usable robots.txt body was fetched</td></tr>
+      <tr><td><code>bots[]</code></td><td>array</td><td>Per crawler: family <code>search</code> | <code>ai_search</code> | <code>ai_training</code>, homepage allow/block, winning rule</td></tr>
+      <tr><td><code>crawl_health</code></td><td>object</td><td>score, grade, googlebot_home, assets_blocked</td></tr>
+      <tr><td><code>ai_visibility</code></td><td>object</td><td>score, AI search stance, training_policy (<code>open</code> | <code>mixed</code> | <code>opted_out</code>)</td></tr>
+      <tr><td><code>sitemaps</code></td><td>array</td><td>Sitemap: URLs declared in robots.txt</td></tr>
+      <tr><td><code>risks</code></td><td>array</td><td>Human-readable crawl / AI visibility risks</td></tr>
+    </tbody>
+  </table>
+
   <h2>seo_tools.modules</h2>
   <p>Keys: <code>seo_audit</code>, <code>page_speed_analyzer</code>, <code>sitemap_generator</code>, <code>internal_linking</code>, <code>content_optimization</code>, <code>social_media_integration</code>. Modules with <code>report_visible: false</code> are included in JSON only (not shown in HTML report).</p>
 
@@ -187,7 +202,7 @@
   <h2>Example: successful scan (<code>scan_status: complete</code>)</h2>
   <pre>{
   "scan_id": "43821e3d-d12c-4dd9-8e62-b30768bebea7",
-  "api_version": "2.1.16",
+  "api_version": "2.1.17",
   "scan_status": "complete",
   "url": "https://preferredroofinginc.com/",
   "grade": "C",
@@ -210,7 +225,7 @@
   <p>When the scanner hits a Cloudflare “Verify you are human”, “Just a moment…”, or similar WAF challenge, the HTTP request may still return 200/403 with challenge HTML. The API returns a saved JSON report but marks the scan as blocked so enrichment does not treat it as a real audit.</p>
   <pre>{
   "scan_id": "c4e91a9d-9227-4f50-bd8d-f1bc241e1bc2",
-  "api_version": "2.1.16",
+  "api_version": "2.1.17",
   "scan_status": "blocked",
   "url": "https://example.com/",
   "page_title": "Just a moment...",
@@ -254,7 +269,7 @@
   <h2>Example: placeholder / parking page (<code>scan_status: placeholder</code>)</h2>
   <pre>{
   "scan_id": "63c7ffc6-e82a-4321-8184-48932efec933",
-  "api_version": "2.1.16",
+  "api_version": "2.1.17",
   "scan_status": "placeholder",
   "url": "https://www.doggiedoos.net/",
   "grade": null,

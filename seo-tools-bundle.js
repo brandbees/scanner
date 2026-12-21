@@ -44,6 +44,9 @@ export function buildSeoToolsBundle(result) {
       sitemap_generator: {
         status: sitemapFound ? "found" : "missing",
         robots_txt: robotsFound ? "found" : "missing",
+        robots_crawl_score: result.robots_txt?.crawl_health?.score ?? null,
+        robots_ai_score: result.robots_txt?.ai_visibility?.score ?? null,
+        googlebot_home: result.robots_txt?.crawl_health?.googlebot_home ?? null,
         urls_discovered_in_crawl: crawlPages.map((p) => p.url),
         url_count: crawlPages.length,
         duplicate_titles: site?.cross_page?.duplicate_titles?.length ?? 0,

@@ -21,6 +21,7 @@ import { renderLighthouseSection } from "./sections/lighthouse-section.js";
 import { renderSchemaByUrlSection } from "./sections/schema-by-url.js";
 import { renderPagesCollapsibleSection } from "./sections/pages-collapsible.js";
 import { renderMajorIssuesSection } from "./sections/major-issues.js";
+import { renderRobotsSection } from "./sections/robots-section.js";
 
 function scoreLabel(n, type) {
   const labels = {
@@ -48,6 +49,7 @@ function renderReportNav() {
     ["#sec-fix-first", "Fix first"],
     ["#sec-action", "Action plan"],
     ["#sec-lighthouse", "Lighthouse"],
+    ["#sec-robots", "Crawlers"],
     ["#sec-seo-tools", "SEO tools"],
     ["#sec-schema-url", "Schema by URL"],
     ["#sec-page-seo", "Page SEO"],
@@ -285,6 +287,9 @@ export function buildReportHtml(result, opts = {}) {
       <div class="metric-card"><div class="m-label">HTML size</div><div class="m-val">${metrics.html_kb ?? "—"}<span class="m-unit">KB</span></div></div>
       <div class="metric-card"><div class="m-label">Scripts</div><div class="m-val">${metrics.script_count ?? "—"}</div></div>
     </div>
+
+    ${sectionHead("Crawlers", "robots.txt, search engines & AI bots", "Who can fetch this site: Google and Bing, AI answer engines, and model-training bots. Crawl rules, not a noindex switch.", "sec-robots-head")}
+    ${renderRobotsSection(result)}
 
     ${sectionHead("SEO", "On-page SEO & structured data", "BrandBees on-page audit — titles, meta, crawl, schema, and content (this is the On-page SEO meter above).", "sec-seo-head")}
     ${renderSeoToolsSection(seoTools)}

@@ -45,6 +45,7 @@ import { buildActionPlan, buildExecutiveSummary, sortIssuesForPriority } from ".
 import { buildSeoToolsBundle } from "./seo-tools-bundle.js";
 import { buildReportHtml } from "./report/report-builder.js";
 import { warmScreenshot } from "./report/helpers.js";
+import { fetchRobotsTxt, analyzeRobotsTxt } from "./robots-txt.js";
 
 const PORT = Number(process.env.PORT || 9001);
 const HOST = String(process.env.HOST || "0.0.0.0");
@@ -75,7 +76,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.16";
+const API_VERSION = "2.1.17";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -497,6 +498,8 @@ function computeScores(metrics, issueCountBySeverity, issues = []) {
   if (metrics.imagesWithoutAlt > 0) seo -= Math.min(20, metrics.imagesWithoutAlt * 2);
   if (metrics.imagesEmptyAltLinked > 0) seo -= Math.min(8, metrics.imagesEmptyAltLinked * 2);
   if (!metrics.hasRobots) seo -= 10;
+  if (metrics.robotsGooglebotBlocked) seo -= 25;
+  else if (metrics.robotsAssetsBlocked) seo -= 8;
   if (!metrics.hasSitemap) seo -= 10;
 
   // Security score is computed from security/malware-focused findings only.
@@ -1105,7 +1108,7 @@ function buildActionableTree({ issues, scores, issueCounts, urgency, metrics, fi
           h1_structure: {
             active: !!byCategory.seo.find((i) => i.branch_key === "no_h1_heading_detected" || i.branch_key === "multiple_h1_headings"),
           },
-          robots: { active: !metrics.has_robots },
+          robots: { active: !metrics.has_robots || !!metrics.robots_googlebot_blocked || !!metrics.robots_assets_blocked },
           sitemap: { active: !metrics.has_sitemap },
         },
       },
@@ -1355,6 +1358,8 @@ async function runScan(url, options = {}) {
         tls_valid_to: tlsInfoNet.validTo,
         has_robots: false,
         has_sitemap: false,
+        robots_googlebot_blocked: false,
+        robots_assets_blocked: false,
       },
       tracking: {},
       outreach_insights: {
@@ -1372,6 +1377,7 @@ async function runScan(url, options = {}) {
       issues,
       actionable_tree: null,
       seo_audit: null,
+      robots_txt: null,
       site_seo: null,
       dns_checks: null,
       hosting_detection: null,
@@ -1846,10 +1852,11 @@ async function runScan(url, options = {}) {
   const [tlsInfo, robotsData, moduleBundle] = await Promise.all([
     parsed.protocol === "https:" ? getTlsDays(parsed.hostname) : Promise.resolve({ daysLeft: null, validTo: null }),
     (async () => {
-      const hasRobots = await checkUrlExists(robotsUrl);
+      const robotsFetch = await fetchRobotsTxt(robotsUrl);
       const sitemapCheck = await firstReachableUrl(sitemapCandidates);
       return {
-        hasRobots,
+        robotsFetch,
+        hasRobots: !!robotsFetch.exists,
         hasSitemap: sitemapCheck.exists,
         sitemapUrl: sitemapCheck.url || `${siteRoot}/sitemap.xml`,
       };
@@ -1895,7 +1902,24 @@ async function runScan(url, options = {}) {
         }),
   ]);
 
-  const { hasRobots, hasSitemap, sitemapUrl } = robotsData;
+  const { robotsFetch, hasSitemap, sitemapUrl } = robotsData;
+  let scannedPath = "/";
+  try {
+    const scanned = new URL(finalUrl);
+    scannedPath = `${scanned.pathname || "/"}${scanned.search || ""}`;
+  } catch {
+    scannedPath = "/";
+  }
+  const homepageNoindex = /\bnoindex\b/.test(String($('meta[name="robots"]').attr("content") || "").toLowerCase());
+  const robotsTxt = analyzeRobotsTxt({
+    fetchResult: robotsFetch,
+    siteRoot,
+    homepagePath: scannedPath,
+    homepageNoindex,
+    hasSitemap,
+    sitemapUrl,
+  });
+  const hasRobots = !!robotsTxt.exists;
 
   if (tlsInfo.daysLeft !== null && tlsInfo.daysLeft < 30) {
     pushIssue(issues, {
@@ -1906,15 +1930,7 @@ async function runScan(url, options = {}) {
       recommendation: "Renew TLS certificate and verify auto-renewal is configured.",
     });
   }
-  if (!hasRobots) {
-    pushIssue(issues, {
-      category: "seo",
-      severity: "medium",
-      title: "robots.txt not detected",
-      evidence: `${robotsUrl} was not reachable.`,
-      recommendation: "Publish robots.txt and define crawler directives.",
-    });
-  }
+  for (const extra of robotsTxt.issues || []) pushIssue(issues, extra);
   if (!hasSitemap) {
     pushIssue(issues, {
       category: "seo",
@@ -1948,6 +1964,7 @@ async function runScan(url, options = {}) {
         scriptCount,
         hasRobots,
         hasSitemap,
+        robotsTxt,
       });
       for (const extra of seoAudit.extra_issues || []) pushIssue(issues, extra);
     } catch (e) {
@@ -2006,6 +2023,8 @@ async function runScan(url, options = {}) {
       imagesEmptyAltLinked,
       hasRobots,
       hasSitemap,
+      robotsGooglebotBlocked: robotsTxt.crawl_health?.googlebot_home === false,
+      robotsAssetsBlocked: !!robotsTxt.crawl_health?.assets_blocked,
       isHttps,
       tlsDaysLeft: tlsInfo.daysLeft,
     },
@@ -2059,6 +2078,8 @@ async function runScan(url, options = {}) {
       tls_valid_to: tlsInfo.validTo,
       has_robots: hasRobots,
       has_sitemap: hasSitemap,
+      robots_googlebot_blocked: robotsTxt.crawl_health?.googlebot_home === false,
+      robots_assets_blocked: !!robotsTxt.crawl_health?.assets_blocked,
     },
     tracking,
     outreach_insights: buildOutreachInsights({
@@ -2085,12 +2106,15 @@ async function runScan(url, options = {}) {
         tls_valid_to: tlsInfo.validTo,
         has_robots: hasRobots,
         has_sitemap: hasSitemap,
+        robots_googlebot_blocked: robotsTxt.crawl_health?.googlebot_home === false,
+        robots_assets_blocked: !!robotsTxt.crawl_health?.assets_blocked,
       },
       finalUrl,
       missingHeaders,
       tracking,
     }),
     seo_audit: seoForJson,
+    robots_txt: robotsTxt,
     site_seo: runFullAnalysis ? siteSeo : null,
     dns_checks: runFullAnalysis ? dnsChecks : null,
     hosting_detection: runFullAnalysis ? hostingDetection : null,

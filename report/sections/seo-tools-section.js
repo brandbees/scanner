@@ -85,7 +85,7 @@ export function renderSeoToolsSection(bundle) {
   if (m.sitemap_generator) {
     cards.push(card("sitemap", MODULE_LABELS.sitemap_generator, {
       status: m.sitemap_generator.status,
-      html: `<p class="seo-tool-stat">We found <strong>${m.sitemap_generator.url_count ?? 0}</strong> pages in the crawl. Sitemap is <strong>${esc(m.sitemap_generator.status)}</strong>; robots.txt is <strong>${esc(m.sitemap_generator.robots_txt)}</strong>.</p>`,
+      html: `<p class="seo-tool-stat">We found <strong>${m.sitemap_generator.url_count ?? 0}</strong> pages in the crawl. Sitemap is <strong>${esc(m.sitemap_generator.status)}</strong>; robots.txt is <strong>${esc(m.sitemap_generator.robots_txt)}</strong>${m.sitemap_generator.robots_crawl_score != null ? `. Crawl access <strong>${m.sitemap_generator.robots_crawl_score}/100</strong>, AI visibility <strong>${m.sitemap_generator.robots_ai_score ?? "—"}/100</strong>` : ""}.</p>`,
     }));
   }
 
