@@ -35,8 +35,8 @@ CI intentionally stays on GitHub-hosted runners so untrusted PR code never execu
 
 - Host: production VPS (`admin`)
 - Labels: `self-hosted`, `linux`, `scanner-prod`
-- App path: `/home/admin/scanner-engine`
-- Env file (not in git): `/home/admin/scanner-engine/scanner-rebuild.env`
+- App path: `/home/admin/scanner-app` (admin-owned; avoids legacy `engineer90` perms on `scanner-engine`)
+- Env file (not in git): `/home/admin/scanner-app/scanner-rebuild.env`
 - No `DEPLOY_SSH_KEY` secret required
 
 Optional: GitHub Environment **production** (approval rules).

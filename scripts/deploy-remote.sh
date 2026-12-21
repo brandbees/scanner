@@ -2,10 +2,10 @@
 # Runs on the VPS after code sync. Rebuilds and swaps brandbees-scanner-v2.
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-/home/admin/scanner-engine}"
+APP_DIR="${APP_DIR:-/home/admin/scanner-app}"
 IMAGE_TAG="${IMAGE_TAG:-brandbees-scanner-v2}"
 CONTAINER_NAME="${CONTAINER_NAME:-brandbees-scanner-v2}"
-ENV_FILE="${ENV_FILE:-/home/admin/scanner-engine/scanner-rebuild.env}"
+ENV_FILE="${ENV_FILE:-/home/admin/scanner-app/scanner-rebuild.env}"
 REPORTS_BIND="${REPORTS_BIND:-/opt/scanner/data/reports:/data/reports}"
 FEEDS_VOLUME="${FEEDS_VOLUME:-scanner-feeds:/data/feeds}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:9001/health}"

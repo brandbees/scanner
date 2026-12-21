@@ -20,7 +20,8 @@ jobs:
 
       - name: Sync to app directory (preserve secrets)
         env:
-          APP_DIR: /home/admin/scanner-engine
+          # admin-owned path (legacy /home/admin/scanner-engine is engineer90-owned)
+          APP_DIR: /home/admin/scanner-app
         run: |
           set -euo pipefail
           mkdir -p "$APP_DIR"
@@ -39,5 +40,7 @@ jobs:
       - name: Rebuild container + health check
         run: |
           set -euo pipefail
-          chmod +x /home/admin/scanner-engine/scripts/deploy-remote.sh
-          APP_DIR=/home/admin/scanner-engine bash /home/admin/scanner-engine/scripts/deploy-remote.sh
+          chmod +x /home/admin/scanner-app/scripts/deploy-remote.sh
+          APP_DIR=/home/admin/scanner-app \
+          ENV_FILE=/home/admin/scanner-app/scanner-rebuild.env \
+          bash /home/admin/scanner-app/scripts/deploy-remote.sh
