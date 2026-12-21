@@ -1,0 +1,12 @@
+node_modules/
+scanner-rebuild.env
+.env
+.env.*
+!.env.example
+/data/reports/
+/data/feeds/
+*.log
+.DS_Store
+Thumbs.db
+*.tgz
+.scanner-diff/

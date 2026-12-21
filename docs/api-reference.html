@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>BrandBees Scanner API Reference</title>
+  <style>
+    :root { --bg:#f4f7fb; --card:#fff; --border:#dce4ee; --text:#0c1222; --muted:#5c6b82; --brand:#1a5fb4; --code:#0f172a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-size: 1.85rem; margin: 0 0 8px; }
+    h2 { font-size: 1.25rem; margin: 36px 0 12px; padding-top: 12px; border-top: 2px solid var(--border); }
+    h3 { font-size: 1rem; margin: 20px 0 8px; }
+    p, li { color: var(--muted); }
+    .lead { font-size: 1.05rem; max-width: 62ch; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; margin: 16px 0; }
+    code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+    pre { background: var(--code); color: #e2e8f0; padding: 16px; border-radius: 10px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 12px 0; }
+    th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; }
+    th { background: #f8fafc; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+    .method { display: inline-block; background: #ecfdf5; color: #166534; font-weight: 800; font-size: 11px; padding: 3px 8px; border-radius: 6px; }
+    .method.post { background: #eff6ff; color: #1d4ed8; }
+    a { color: var(--brand); }
+    .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BrandBees Scanner API</h1>
+  <p class="lead">Complete reference for the website health scan JSON API. Every field returned by <code>GET /scan</code> and <code>GET /report/{id}.json</code> is documented below.</p>
+  <p><strong>Base URL:</strong> <code>https://scanner.brandbees.net/api</code></p>
+
+  <h2>Authentication</h2>
+  <div class="card">
+    <p>Optional header <code>x-scanner-token</code> bypasses the public rate limit (100 scans/hour per IP). Set the same token in your enrichment panel <code>.env</code> as <code>SCANNER_TOKEN</code>.</p>
+    <pre>curl -H "x-scanner-token: YOUR_TOKEN" \
+  "https://scanner.brandbees.net/api/scan?url=https://example.com&amp;profile=balanced"</pre>
+  </div>
+
+  <h2>Endpoints</h2>
+  <table>
+    <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><span class="method">GET</span></td><td><code>/health</code></td><td>Service health + threat-feed status</td></tr>
+      <tr><td><span class="method">GET</span></td><td><code>/scan?url=&amp;profile=</code></td><td>Run scan, returns full JSON result</td></tr>
+      <tr><td><span class="method post">POST</span></td><td><code>/scan</code></td><td>Body: <code>{"url":"…","profile":"fast|balanced|deep"}</code></td></tr>
+      <tr><td><span class="method">GET</span></td><td><code>/report/{scan_id}.json</code></td><td>Download saved scan JSON</td></tr>
+      <tr><td><span class="method">GET</span></td><td><code>/report/{scan_id}.html</code></td><td>Human-readable HTML report</td></tr>
+      <tr><td><span class="method">GET</span></td><td><code>/docs/api.html</code></td><td>This documentation page</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Scan profiles</h2>
+  <table>
+    <thead><tr><th>Profile</th><th>Crawl</th><th>Use</th></tr></thead>
+    <tbody>
+      <tr><td><code>fast</code></td><td>8 pages / 12s</td><td>Bulk enrichment</td></tr>
+      <tr><td><code>balanced</code></td><td>20 pages / 30s</td><td>Default public scan</td></tr>
+      <tr><td><code>deep</code></td><td>35 pages / 60s</td><td>Full manual audit</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Example request</h2>
+  <pre>GET https://scanner.brandbees.net/api/scan?url=https://brandbees.net&amp;profile=balanced</pre>
+
+  <h2>Top-level response fields</h2>
+  <table>
+    <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><code>scan_id</code></td><td>string</td><td>UUID for this scan</td></tr>
+      <tr><td><code>api_version</code></td><td>string</td><td>API schema version (e.g. <code>2.1.16</code>)</td></tr>
+      <tr><td><code>api_docs_url</code></td><td>string</td><td>URL to this documentation</td></tr>
+      <tr><td><code>scan_status</code></td><td>string</td><td>Overall scan outcome — see <a href="#scan-status">scan_status</a> below</td></tr>
+      <tr><td><code>site_readiness</code></td><td>object|null</td><td>Live-site check: <code>ready</code>, <code>status</code>, <code>kind</code>, <code>label</code>, <code>message</code>. Also mirrored under <code>scan_quality.site_readiness</code>.</td></tr>
+      <tr><td><code>scanned_at</code></td><td>ISO8601</td><td>Scan timestamp</td></tr>
+      <tr><td><code>url</code></td><td>string</td><td>Final URL after redirects</td></tr>
+      <tr><td><code>page_title</code></td><td>string|null</td><td>&lt;title&gt; tag text (may be null when blocked)</td></tr>
+      <tr><td><code>grade</code></td><td>string|null</td><td>Letter grade A–F. <strong><code>null</code></strong> when <code>scan_status</code> is not <code>complete</code></td></tr>
+      <tr><td><code>scores</code></td><td>object</td><td><code>overall</code>, <code>security</code>, <code>seo</code>, <code>performance</code> (0–100, or all <code>null</code> when not complete)</td></tr>
+      <tr><td><code>issue_counts</code></td><td>object</td><td><code>critical</code>, <code>high</code>, <code>medium</code>, <code>low</code></td></tr>
+      <tr><td><code>issues</code></td><td>array</td><td>All findings with category, severity, title, evidence, recommendation</td></tr>
+      <tr><td><code>action_plan</code></td><td>array</td><td>Ranked actionable items (security/SEO first)</td></tr>
+      <tr><td><code>all_fixes</code></td><td>array</td><td>Full fix list (same as <code>action_plan</code>)</td></tr>
+      <tr><td><code>top_fixes</code></td><td>array</td><td>Top 3 priority fixes</td></tr>
+      <tr><td><code>executive_summary</code></td><td>object</td><td>headline, paragraph (HTML), paragraph_plain, highlights, top_priorities</td></tr>
+      <tr><td><code>priority_actions</code></td><td>array</td><td>Top 3 legacy priority items</td></tr>
+      <tr><td><code>seo_tools</code></td><td>object</td><td>All SEO module results (see below)</td></tr>
+      <tr><td><code>seo_audit</code></td><td>object|null</td><td>Homepage on-page SEO checks + stats</td></tr>
+      <tr><td><code>site_seo</code></td><td>object|null</td><td>Multi-page crawl: pages[], summary, cross_page</td></tr>
+      <tr><td><code>schema_by_url</code></td><td>object|null</td><td>Per-URL schema map with <code>page_label</code> (Home for /)</td></tr>
+      <tr><td><code>structured_data</code></td><td>object|null</td><td>Homepage JSON-LD validation</td></tr>
+      <tr><td><code>lighthouse</code></td><td>object|null</td><td>PageSpeed / Lighthouse scores + CWVs</td></tr>
+      <tr><td><code>hosting_detection</code></td><td>object|null</td><td>Edge CDN, origin provider, hosting_type, PTR, signals</td></tr>
+      <tr><td><code>tech_detected</code></td><td>object|null</td><td>CMS, plugins, theme, technologies</td></tr>
+      <tr><td><code>dns_checks</code></td><td>object|null</td><td>SPF, DMARC, MX, IPv6</td></tr>
+      <tr><td><code>metrics</code></td><td>object</td><td>ttfb_ms, total_ms, html_kb, script_count, tls_days_left, has_robots, has_sitemap</td></tr>
+      <tr><td><code>tracking</code></td><td>object</td><td>GA4, GTM, Meta Pixel, Hotjar detection</td></tr>
+      <tr><td><code>scan_quality</code></td><td>object</td><td>Fetch validity, blockers, challenge markers, skipped modules — see <a href="#scan-quality">scan_quality</a></td></tr>
+      <tr><td><code>report_url</code></td><td>string</td><td>HTML report link</td></tr>
+      <tr><td><code>report_json_url</code></td><td>string</td><td>JSON report link</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="scan-status">scan_status</h2>
+  <p>Always check this field before using <code>grade</code>, <code>scores</code>, or outreach copy. The enrichment panel treats anything other than <code>complete</code> as non-actionable.</p>
+  <table>
+    <thead><tr><th>Value</th><th>Meaning</th><th>grade / scores</th><th>Enrichment row</th></tr></thead>
+    <tbody>
+      <tr><td><code>complete</code></td><td>Live site fetched; full audit ran</td><td>Populated</td><td>Normal enrichment</td></tr>
+      <tr><td><code>blocked</code></td><td>Bot/WAF challenge page (Cloudflare “Just a moment”, captcha, 403 access denied). HTML was returned but is not the real site.</td><td><code>null</code></td><td><code>ERROR: scan_blocked</code></td></tr>
+      <tr><td><code>placeholder</code></td><td>Parking page, Wix connect-domain stub, coming-soon, or unpublished builder page — not a real business site</td><td><code>null</code></td><td><code>ERROR: scan_placeholder</code></td></tr>
+      <tr><td><code>partial</code></td><td>HTTP response received but failed other validity checks (non-HTML, very short body, etc.)</td><td><code>null</code></td><td><code>ERROR: scan_partial</code></td></tr>
+      <tr><td><code>unreachable</code></td><td>Network/DNS/TCP failure — fetch never completed</td><td>May be <code>F</code> with low scores from network checks only</td><td><code>ERROR: scan_unreachable</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="scan-quality">scan_quality</h2>
+  <table>
+    <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><code>partial</code></td><td>boolean</td><td><code>true</code> when the scan could not run a full audit</td></tr>
+      <tr><td><code>validity_status</code></td><td>string</td><td><code>valid</code> | <code>invalid_context</code> | <code>placeholder</code> | <code>network_failure</code></td></tr>
+      <tr><td><code>blockers</code></td><td>string[]</td><td>Why the scan stopped — e.g. <code>challenge_or_bot_protection</code>, <code>access_blocked</code>, <code>placeholder_page</code>, <code>network_failure</code></td></tr>
+      <tr><td><code>challenge_markers</code></td><td>string[]</td><td>Matched anti-bot strings in HTML (e.g. <code>just a moment</code>, <code>cf-chl</code>, <code>cloudflare ray id</code>)</td></tr>
+      <tr><td><code>reasons</code></td><td>string[]</td><td>Additional validity notes</td></tr>
+      <tr><td><code>response_status</code></td><td>number|null</td><td>HTTP status from the homepage fetch</td></tr>
+      <tr><td><code>response_content_type</code></td><td>string|null</td><td>Content-Type header</td></tr>
+      <tr><td><code>confidence_overall</code></td><td>number</td><td>0–1 confidence that results reflect the real site</td></tr>
+      <tr><td><code>skipped_modules</code></td><td>string[]</td><td>Modules not run (e.g. <code>seo_audit</code>, <code>site_crawler</code>, <code>dns_checks</code>)</td></tr>
+      <tr><td><code>site_readiness</code></td><td>object</td><td>Placeholder/parking detection result (same as top-level <code>site_readiness</code>)</td></tr>
+    </tbody>
+  </table>
+  <p><strong>Cloudflare / bot blockers detected:</strong> <code>challenge_or_bot_protection</code> (challenge HTML), <code>access_blocked</code> (HTTP 401/403/429), <code>temporary_protection_or_maintenance</code> (503).</p>
+
+  <h2>action_plan[] item</h2>
+  <pre>{
+  "rank": 1,
+  "title": "Security headers missing",
+  "area": "Security",
+  "category": "security",
+  "severity": "high",
+  "impact": "high",
+  "effort": "medium",
+  "priority_score": 131,
+  "finding": "Missing: CSP, HSTS, X-Content-Type-Options.",
+  "recommendation": "Add standard HTTP security headers at server or CDN level.",
+  "service_url": "https://brandbees.net/wordpress-services/malware-removal/"
+}</pre>
+
+  <h2>executive_summary</h2>
+  <pre>{
+  "headline": "4 priority fixes — SEO gaps may be handing traffic to competitors",
+  "paragraph": "…HTML with &lt;strong&gt; highlights …",
+  "paragraph_plain": "Plain-text version without HTML tags",
+  "highlights": [
+    { "label": "Overall grade", "value": "C · 74/100", "tone": "warn" }
+  ],
+  "top_priorities": ["Security headers missing", "Broken internal links detected"],
+  "grade": "C",
+  "status": "complete"
+}</pre>
+
+  <h2>schema_by_url.pages[]</h2>
+  <pre>{
+  "url": "https://example.com/",
+  "page_label": "Home",
+  "anchor_id": "page-home",
+  "title": "Example Company",
+  "schema_types": ["Organization", "WebSite"],
+  "schema_formats": ["JSON-LD"],
+  "schema_blocks": [
+    { "types": ["Organization"], "preview": "{ \"@context\": \"https://schema.org\", … }" }
+  ],
+  "schema_block_count": 1,
+  "issue_count": 2,
+  "issues": [{ "label": "Missing meta description", "severity": "high", "fix": "…" }]
+}</pre>
+
+  <h2>seo_tools.modules</h2>
+  <p>Keys: <code>seo_audit</code>, <code>page_speed_analyzer</code>, <code>sitemap_generator</code>, <code>internal_linking</code>, <code>content_optimization</code>, <code>social_media_integration</code>. Modules with <code>report_visible: false</code> are included in JSON only (not shown in HTML report).</p>
+
+  <h2>site_seo.pages[]</h2>
+  <p>Per crawled URL: <code>url</code>, <code>title</code>, <code>issues[]</code>, <code>issue_details[]</code>, <code>schema_types</code>, <code>schema_blocks</code>, <code>word_count</code>, <code>internal_links</code>, <code>external_links</code>, <code>depth</code>.</p>
+
+  <h2>Example: successful scan (<code>scan_status: complete</code>)</h2>
+  <pre>{
+  "scan_id": "43821e3d-d12c-4dd9-8e62-b30768bebea7",
+  "api_version": "2.1.16",
+  "scan_status": "complete",
+  "url": "https://preferredroofinginc.com/",
+  "grade": "C",
+  "scores": { "overall": 74, "security": 80, "seo": 55, "performance": 90 },
+  "scan_quality": {
+    "partial": false,
+    "validity_status": "valid",
+    "blockers": [],
+    "challenge_markers": [],
+    "confidence_overall": 0.9,
+    "skipped_modules": []
+  },
+  "action_plan": [ { "rank": 1, "title": "Security headers missing", "category": "security" } ],
+  "executive_summary": { "headline": "…", "status": "complete", "top_priorities": ["Security headers missing"] },
+  "report_url": "https://scanner.brandbees.net/api/report/43821e3d-….html",
+  "report_json_url": "https://scanner.brandbees.net/api/report/43821e3d-….json"
+}</pre>
+
+  <h2>Example: Cloudflare / bot challenge (<code>scan_status: blocked</code>)</h2>
+  <p>When the scanner hits a Cloudflare “Verify you are human”, “Just a moment…”, or similar WAF challenge, the HTTP request may still return 200/403 with challenge HTML. The API returns a saved JSON report but marks the scan as blocked so enrichment does not treat it as a real audit.</p>
+  <pre>{
+  "scan_id": "c4e91a9d-9227-4f50-bd8d-f1bc241e1bc2",
+  "api_version": "2.1.16",
+  "scan_status": "blocked",
+  "url": "https://example.com/",
+  "page_title": "Just a moment...",
+  "grade": null,
+  "scores": { "overall": null, "security": null, "seo": null, "performance": null },
+  "scan_quality": {
+    "partial": true,
+    "validity_status": "invalid_context",
+    "blockers": ["challenge_or_bot_protection"],
+    "challenge_markers": ["just a moment", "cf-chl", "cloudflare ray id"],
+    "response_status": 403,
+    "response_content_type": "text/html",
+    "confidence_overall": 0.3,
+    "skipped_modules": ["malware", "cms", "seo_audit", "site_crawler", "dns_checks", "threat_intel"]
+  },
+  "issues": [
+    {
+      "category": "other",
+      "severity": "medium",
+      "title": "Scan context invalid or blocked",
+      "evidence": "Scanner could not verify a full page response (status 403). Blockers: challenge_or_bot_protection.",
+      "recommendation": "Re-run scan when the site is publicly reachable without anti-bot challenge, or whitelist the scanner user-agent/IP."
+    }
+  ],
+  "executive_summary": {
+    "headline": "Partial audit — site is bot-protected",
+    "status": "blocked",
+    "grade": null,
+    "top_priorities": ["Scan context invalid or blocked"]
+  },
+  "seo_audit": null,
+  "site_seo": null,
+  "hosting_detection": null,
+  "dns_checks": null,
+  "lighthouse": null,
+  "report_url": "https://scanner.brandbees.net/api/report/c4e91a9d-….html",
+  "report_json_url": "https://scanner.brandbees.net/api/report/c4e91a9d-….json"
+}</pre>
+  <p><strong>Integration tip:</strong> if <code>scan_status === "blocked"</code>, do not use <code>grade</code>, <code>action_plan</code>, or <code>outreach_insights</code> for cold email. Optionally retry with <code>SCAN_PROXY_URL</code> on the scanner server, or skip the prospect.</p>
+
+  <h2>Example: placeholder / parking page (<code>scan_status: placeholder</code>)</h2>
+  <pre>{
+  "scan_id": "63c7ffc6-e82a-4321-8184-48932efec933",
+  "api_version": "2.1.16",
+  "scan_status": "placeholder",
+  "url": "https://www.doggiedoos.net/",
+  "grade": null,
+  "scores": { "overall": null, "security": null, "seo": null, "performance": null },
+  "site_readiness": {
+    "ready": false,
+    "status": "placeholder",
+    "kind": "wix_connect_domain",
+    "label": "Wix domain connection page",
+    "message": "The domain points to Wix but returns the default connect-your-domain page — no published website yet."
+  },
+  "scan_quality": {
+    "partial": true,
+    "validity_status": "placeholder",
+    "blockers": ["placeholder_page"],
+    "skipped_modules": ["malware", "cms", "seo_audit", "site_crawler", "dns_checks", "threat_intel"]
+  },
+  "issues": [
+    {
+      "category": "other",
+      "severity": "medium",
+      "title": "No live website detected",
+      "evidence": "The domain points to Wix but returns the default connect-your-domain page — no published website yet."
+    }
+  ],
+  "executive_summary": {
+    "headline": "No live website — placeholder or unpublished page",
+    "status": "placeholder",
+    "grade": null
+  },
+  "report_url": "https://scanner.brandbees.net/api/report/63c7ffc6-….html"
+}</pre>
+
+  <h2>Example: unreachable (<code>scan_status: unreachable</code>)</h2>
+  <pre>{
+  "scan_status": "unreachable",
+  "grade": "F",
+  "scan_quality": {
+    "partial": true,
+    "validity_status": "network_failure",
+    "blockers": ["network_failure"],
+    "skipped_modules": ["html_analysis", "malware_html_signatures", "cms", "seo_audit", "site_crawler"]
+  },
+  "network_diagnostics": { "dns": { "addresses": [] }, "tcp": { "https": { "reachable": false } } },
+  "issues": [
+    {
+      "title": "Website could not be reached by scanner",
+      "category": "other",
+      "severity": "medium"
+    }
+  ]
+}</pre>
+
+  <h2>Errors (HTTP error responses)</h2>
+  <pre>{ "error": "scan_failed", "user_message": "Could not reach the website.", "detail": "…" }</pre>
+
+  <p style="margin-top:40px;font-size:13px;color:#94a3b8">BrandBees Scanner · <a href="https://scanner.brandbees.net/">scanner.brandbees.net</a></p>
+</div>
+</body>
+</html>

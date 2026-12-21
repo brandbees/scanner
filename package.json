@@ -1,0 +1,16 @@
+{
+  "name": "brandbees-scanner-engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.4.1",
+    "semver": "^7.8.1",
+    "undici": "^6.27.0"
+  }
+}

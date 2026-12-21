@@ -1,0 +1,17 @@
+node_modules
+.git
+.github
+.gitignore
+.dockerignore
+*.md
+!docs/**
+.env
+.env.*
+scanner-rebuild.env
+*.log
+/data/
+scripts
+project.md
+scanner-readme.md
+Dockerfile
+.dockerignore
