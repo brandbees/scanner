@@ -358,21 +358,31 @@ async function fetchTextWithTiming(targetUrl) {
   }
 }
 
+const EXISTS_HEADER_SETS = [
+  SCANNER_FETCH_HEADERS,
+  { "user-agent": "BrandbeesScanner/1.0 (+https://scanner.brandbees.net)", accept: "*/*" },
+  { "user-agent": "Mozilla/5.0", accept: "*/*" },
+];
+
 async function checkUrlExists(targetUrl) {
   // CDN/origin flakes (HTTP 520/5xx/202) should not mark robots/sitemap missing
-  // after a single failed try.
+  // after a single failed try. Some WAF rules also 520 Chrome UAs on sitemap URLs.
   for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const r = await fetch(targetUrl, {
-        method: "GET",
-        redirect: "follow",
-        headers: SCANNER_FETCH_HEADERS,
-      });
-      if (r.status >= 200 && r.status < 400 && r.status !== 202) return true;
-      if (r.status === 404 || r.status === 410) return false;
-    } catch {
-      // retry transient network errors
+    let sawNotFound = false;
+    for (const headers of EXISTS_HEADER_SETS) {
+      try {
+        const r = await fetch(targetUrl, {
+          method: "GET",
+          redirect: "follow",
+          headers,
+        });
+        if (r.status >= 200 && r.status < 400 && r.status !== 202) return true;
+        if (r.status === 404 || r.status === 410) sawNotFound = true;
+      } catch {
+        // try the next header set / retry
+      }
     }
+    if (sawNotFound && attempt === 3) return false;
     if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
   }
   return false;
