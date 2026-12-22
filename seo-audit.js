@@ -100,9 +100,9 @@ export function runSeoAudit(opts) {
 
   // ── Document & meta ─────────────────────────────────────────────────────
   if (!title || !titleLen) {
-    push("document", "title", "Page title (<title>)", "fail", "Missing or empty title tag.", "Add a unique, descriptive title (roughly 30–60 characters).");
-  } else if (titleLen < 25) {
-    push("document", "title_len", "Title length", "warn", `Title is only ${titleLen} characters — may be too short for competitive SERPs.`, "Expand the title with a clear benefit or primary keyword (aim for ~30–60 characters).");
+    push("document", "title", "Page title (<title>)", "fail", "Missing or empty title tag.", "Add a unique, descriptive title (45–60 characters).");
+  } else if (titleLen < 45) {
+    push("document", "title_len", "Title length", "warn", `Title is only ${titleLen} characters — shorter than 45.`, "Expand the title to 45–60 characters with a clear benefit or primary keyword.");
   } else if (titleLen > 65) {
     push("document", "title_len", "Title length", "warn", `Title is ${titleLen} characters — Google may truncate in search results.`, "Shorten to ~60 characters while keeping the primary keyword near the start.");
   } else {
@@ -110,9 +110,9 @@ export function runSeoAudit(opts) {
   }
 
   if (!metaDescription || !descLen) {
-    push("document", "meta_desc", "Meta description", "fail", "Missing or empty meta description.", "Add a compelling meta description (~140–160 characters) aligned with search intent.");
-  } else if (descLen < 100) {
-    push("document", "meta_desc", "Meta description length", "warn", `Description is ${descLen} characters — a bit short for rich snippets.`, "Aim for ~140–160 characters with a clear value proposition.");
+    push("document", "meta_desc", "Meta description", "fail", "Missing or empty meta description.", "Add a compelling meta description (130–150 characters) aligned with search intent.");
+  } else if (descLen < 130) {
+    push("document", "meta_desc", "Meta description length", "warn", `Description is ${descLen} characters — shorter than 130.`, "Aim for 130–150 characters with a clear value proposition.");
   } else if (descLen > 170) {
     push("document", "meta_desc", "Meta description length", "warn", `Description is ${descLen} characters — likely truncated in SERPs.`, "Trim to ~155 characters.");
   } else {

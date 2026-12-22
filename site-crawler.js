@@ -193,10 +193,11 @@ function extractPageData(url, html, depth, htmlTruncated = false) {
   const bodyUnverified = Boolean(htmlTruncated) && !htmlHasBody(html);
   if (!title) pageIssues.push("missing_title");
   else if (title.length > 65) pageIssues.push("title_too_long");
-  else if (title.length < 10) pageIssues.push("title_too_short");
+  else if (title.length < 45) pageIssues.push("title_too_short");
 
   if (!metaDesc) pageIssues.push("missing_meta_description");
   else if (metaDesc.length > 170) pageIssues.push("meta_desc_too_long");
+  else if (metaDesc.length < 130) pageIssues.push("meta_desc_too_short");
 
   if (bodyUnverified) {
     pageIssues.push("body_unverified");
