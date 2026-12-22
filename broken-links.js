@@ -20,6 +20,15 @@ function capsFor(profile) {
   return { internal: 80, external: 30, budgetMs: 35000, concurrency: 5 };
 }
 
+function isEmailProtection(url) {
+  try {
+    const path = new URL(url).pathname.toLowerCase();
+    return path === "/cdn-cgi/l/email-protection" || path.startsWith("/cdn-cgi/l/email-protection/");
+  } catch {
+    return false;
+  }
+}
+
 function normalizeLink(raw, base) {
   const href = String(raw || "").trim();
   if (!href || href.startsWith("#") || SKIP_HREF.test(href)) return null;
@@ -27,7 +36,9 @@ function normalizeLink(raw, base) {
     const abs = new URL(href, base);
     if (!/^https?:$/i.test(abs.protocol)) return null;
     abs.hash = "";
-    return abs.toString();
+    const url = abs.toString();
+    if (isEmailProtection(url)) return null;
+    return url;
   } catch {
     return null;
   }
