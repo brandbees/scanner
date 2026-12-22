@@ -37,6 +37,7 @@ export function renderTechSection(result) {
   <div class="card">
     <h3>Platform & technology</h3>
     <p class="card-lead">CMS, theme, and plugins detected from HTML and asset URLs.</p>
+    <div class="table-scroll">
     <table class="data" style="margin-bottom:16px">
       <tbody>
         <tr><th style="width:160px">CMS / platform</th><td><strong>${esc(cmsLabel)}</strong> ${version !== "—" ? `<span class="tag">v${esc(version)}</span>` : ""}</td></tr>
@@ -44,11 +45,14 @@ export function renderTechSection(result) {
         <tr><th>WordPress detected</th><td>${wp?.detected || result.wordpress_detected ? '<span class="tag tag--ok">Yes</span>' : '<span class="tag">No</span>'}</td></tr>
       </tbody>
     </table>
+    </div>
     <h4 style="font-size:.9rem;font-weight:800;margin-bottom:10px">Detected plugins (${plugins.length})</h4>
+    <div class="table-scroll">
     <table class="data">
       <thead><tr><th>Plugin</th><th>Version</th><th>Status</th></tr></thead>
       <tbody>${pluginRows}</tbody>
     </table>
+    </div>
     ${techTags ? `<div style="margin-top:16px"><h4 style="font-size:.85rem;font-weight:800;margin-bottom:8px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em">Other technologies</h4>${techTags}</div>` : ""}
   </div>`;
 }
@@ -92,9 +96,9 @@ export function renderHostingSection(result) {
   }
 
   const dnsTable = dnsRows.length
-    ? `<table class="data" style="margin-top:14px"><thead><tr><th>Record</th><th>Value</th><th>Status</th></tr></thead><tbody>
+    ? `<div class="table-scroll"><table class="data" style="margin-top:14px"><thead><tr><th>Record</th><th>Value</th><th>Status</th></tr></thead><tbody>
       ${dnsRows.map(([k, v, cls]) => `<tr><th>${esc(k)}</th><td style="word-break:break-all;font-size:13px">${esc(String(v))}</td><td><span class="tag ${cls}">${cls.includes("ok") ? "OK" : "Review"}</span></td></tr>`).join("")}
-    </tbody></table>`
+    </tbody></table></div>`
     : "";
 
   const limits = (host?.limitations || []).map((l) => `<li>${esc(l)}</li>`).join("");

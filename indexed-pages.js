@@ -146,11 +146,7 @@ function cacheSet(key, value) {
   serperCache.set(key, { at: Date.now(), value });
 }
 
-async function serperSearch(query, apiKey, page = 1) {
-  const cacheKey = `${query}::${page}`;
-  const cached = cacheGet(cacheKey);
-  if (cached) return { ...cached, cached: true };
-
+async function serperSearchOnce(query, apiKey, page = 1) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 12000);
   try {
@@ -168,7 +164,7 @@ async function serperSearch(query, apiKey, page = 1) {
       return { ok: false, status: res.status, error: `serper_http_${res.status}`, organic: [] };
     }
     const organic = Array.isArray(data.organic) ? data.organic : [];
-    const value = {
+    return {
       ok: true,
       status: res.status,
       organic: organic.map((row) => ({
@@ -176,13 +172,32 @@ async function serperSearch(query, apiKey, page = 1) {
         title: row.title || "",
       })).filter((row) => row.url),
     };
-    cacheSet(cacheKey, value);
-    return { ...value, cached: false };
   } catch (e) {
     return { ok: false, status: 0, error: e && e.name === "AbortError" ? "serper_timeout" : "serper_failed", organic: [] };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function serperRetryable(error) {
+  return error === "serper_timeout" || error === "serper_failed" || /^serper_http_5\d\d$/.test(String(error || ""));
+}
+
+async function serperSearch(query, apiKey, page = 1) {
+  const cacheKey = `${query}::${page}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return { ...cached, cached: true, attempts: 0 };
+
+  const first = await serperSearchOnce(query, apiKey, page);
+  if (first.ok) {
+    cacheSet(cacheKey, first);
+    return { ...first, cached: false, attempts: 1 };
+  }
+  if (!serperRetryable(first.error)) return { ...first, cached: false, attempts: 1 };
+
+  const second = await serperSearchOnce(query, apiKey, page);
+  if (second.ok) cacheSet(cacheKey, second);
+  return { ...second, cached: false, attempts: 2 };
 }
 
 async function fetchSitemapUrls(sitemapUrl, hostname) {
@@ -287,6 +302,8 @@ export async function analyzeIndexedPages(opts = {}) {
     sample.push({ url: key, serp_title: title || null, found_via: from });
   };
 
+  let serperError = "";
+  let serperFailed = false;
   if (apiKey) {
     const host = hostKey(hostname);
     const queries = [`site:${host}`];
@@ -298,10 +315,11 @@ export async function analyzeIndexedPages(opts = {}) {
     for (let i = 0; i < queries.length; i++) {
       const page = i === 2 ? 2 : 1;
       const got = await serperSearch(queries[i], apiKey, page);
-      result.serper_queries += got.cached ? 0 : 1;
+      result.serper_queries += got.attempts || 0;
       if (!got.ok) {
+        serperFailed = true;
+        serperError = got.error || "serper_failed";
         result.status = "partial";
-        result.note = `Google index sample unavailable (${got.error}). Live page checks still ran on sitemap URLs.`;
         continue;
       }
       for (const row of got.organic) addSample(row.url, row.title, i === 1 ? "spam_query" : "site_query");
@@ -309,7 +327,6 @@ export async function analyzeIndexedPages(opts = {}) {
     result.indexed_sample = sample.map((row) => ({ url: row.url, title: row.serp_title, found_via: row.found_via }));
   } else {
     result.status = "no_key";
-    result.note = "SERPER_API_KEY is not set, so Google indexed pages were not sampled. Sitemap URLs were still checked live.";
   }
 
   const sitemapUrls = await fetchSitemapUrls(sitemapUrl, hostname);
@@ -381,6 +398,17 @@ export async function analyzeIndexedPages(opts = {}) {
   }
 
   result.flagged = flags;
+  if (!apiKey) {
+    result.note = result.checked_urls
+      ? "SERPER_API_KEY is not set, so Google indexed pages were not sampled. Sitemap URLs were still checked live."
+      : "SERPER_API_KEY is not set, so Google indexed pages were not sampled. No sitemap risk URLs were available for a live check.";
+  } else if (serperFailed && !sample.length) {
+    result.note = result.checked_urls
+      ? `Google index sample unavailable (${serperError}). Live page checks still ran on sitemap URLs.`
+      : `Google index sample unavailable (${serperError}). No sitemap risk URLs were available for a live check.`;
+  } else if (serperFailed) {
+    result.note = "Google site: sample is partial because one index query failed. A page is flagged only after a live GET confirms it.";
+  }
   if (flags.some((f) => f.kind === "spam")) {
     result.issues.push({
       category: "seo",
