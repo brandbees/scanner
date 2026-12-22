@@ -7,7 +7,9 @@ import { load as cheerioLoad } from "cheerio";
 import { looksBlocked } from "./scanner-http.js";
 
 const BROKEN_STATUSES = new Set([404, 410, 500, 502, 504]);
+const TRANSIENT_STATUSES = new Set([500, 502, 504]);
 const FETCH_TIMEOUT_MS = 10000;
+const TRANSIENT_RETRY_MS = 1500;
 const SKIP_HREF = /^(mailto:|tel:|javascript:|data:|blob:|sms:|whatsapp:)/i;
 
 function hostKey(hostname) {
@@ -29,6 +31,18 @@ function isEmailProtection(url) {
   }
 }
 
+function isCartAction(url) {
+  try {
+    return new URL(url).searchParams.has("add-to-cart");
+  } catch {
+    return false;
+  }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function normalizeLink(raw, base) {
   const href = String(raw || "").trim();
   if (!href || href.startsWith("#") || SKIP_HREF.test(href)) return null;
@@ -37,7 +51,7 @@ function normalizeLink(raw, base) {
     if (!/^https?:$/i.test(abs.protocol)) return null;
     abs.hash = "";
     const url = abs.toString();
-    if (isEmailProtection(url)) return null;
+    if (isEmailProtection(url) || isCartAction(url)) return null;
     return url;
   } catch {
     return null;
@@ -136,6 +150,30 @@ async function confirmLink(url) {
   const second = await getOnce(url);
   const secondClass = classify(second);
   if (firstClass === "broken" && secondClass === "broken") {
+    const transient = TRANSIENT_STATUSES.has(first.status) || TRANSIENT_STATUSES.has(second.status);
+    if (transient) {
+      await sleep(TRANSIENT_RETRY_MS);
+      const third = await getOnce(url);
+      const thirdClass = classify(third);
+      if (thirdClass === "ok") {
+        return { state: "ok", status: third.status, finalUrl: third.finalUrl, reason: null };
+      }
+      if (thirdClass !== "broken") {
+        const reason = third.error || `HTTP ${third.status || 0}`;
+        return {
+          state: "unverified",
+          status: third.status || second.status || first.status || 0,
+          finalUrl: third.finalUrl || second.finalUrl || first.finalUrl || url,
+          reason: `Could not confirm this link (${reason}).`,
+        };
+      }
+      return {
+        state: "broken",
+        status: third.status,
+        finalUrl: third.finalUrl,
+        reason: `Three live GETs returned HTTP ${third.status}.`,
+      };
+    }
     return {
       state: "broken",
       status: second.status,
@@ -187,7 +225,7 @@ export async function analyzeBrokenLinks(opts = {}) {
   }
 
   const result = {
-    note: "A link is broken only after two live GETs confirm 404, 410, 500, 502, or 504. Blocks, challenges, and timeouts stay unverified. This check is capped and is not a full-site crawl.",
+    note: "A link is broken only after live GETs confirm 404, 410, 500, 502, or 504. 404 and 410 need two matching GETs. 500, 502, and 504 need a delayed third GET. Blocks, challenges, and timeouts stay unverified. Cart add-to-cart actions are skipped. This check is capped and is not a full-site crawl.",
     checked: 0,
     broken: [],
     unverified: [],
