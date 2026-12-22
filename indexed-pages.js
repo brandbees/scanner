@@ -6,7 +6,9 @@
 import { fetchHtmlResilient, looksBlocked } from "./scanner-http.js";
 
 const SERPER_URL = "https://google.serper.dev/search";
+const SERPER_RESOLVE_URL = "https://google.serper.dev/resolve";
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const GOTO_RE = /^https?:\/\/(www\.)?google\.[a-z.]+\/goto\?/i;
 const serperCache = new Map();
 
 const PHARMA_PATTERNS = [
@@ -132,6 +134,31 @@ export function confirmSpamFromLivePage({ url, html, homepageHtml, homepageText,
   return { flag: "spam", reasons, title, url };
 }
 
+function isGotoLink(url) {
+  return GOTO_RE.test(String(url || ""));
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function resolveBudgetMs(profile) {
+  if (profile === "deep") return 180000;
+  if (profile === "fast") return 90000;
+  return 150000;
+}
+
+function liveCheckCap(profile) {
+  if (profile === "deep") return 120;
+  if (profile === "fast") return 20;
+  return 80;
+}
+
+function pageBudget(profile) {
+  if (profile === "fast") return 10;
+  return 80;
+}
+
 function cacheGet(key) {
   const hit = serperCache.get(key);
   if (!hit) return null;
@@ -170,6 +197,7 @@ async function serperSearchOnce(query, apiKey, page = 1) {
       organic: organic.map((row) => ({
         url: row.link || row.url || "",
         title: row.title || "",
+        key: row.displayedLink || row.title || row.link || row.url || "",
       })).filter((row) => row.url),
     };
   } catch (e) {
@@ -183,21 +211,159 @@ function serperRetryable(error) {
   return error === "serper_timeout" || error === "serper_failed" || /^serper_http_5\d\d$/.test(String(error || ""));
 }
 
-async function serperSearch(query, apiKey, page = 1) {
-  const cacheKey = `${query}::${page}`;
+async function serperResolveOnce(links, apiKey) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45000);
+  try {
+    const res = await fetch(SERPER_RESOLVE_URL, {
+      method: "POST",
+      headers: {
+        "X-API-KEY": apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ links }),
+      signal: ctrl.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !Array.isArray(data.links) || data.links.length !== links.length) {
+      return { ok: false, links: [], retryAfter: 0 };
+    }
+    return {
+      ok: true,
+      links: data.links.map((link) => String(link || "")),
+      retryAfter: Number(data.retryAfter || data.retry_after_seconds || 0) || 0,
+    };
+  } catch {
+    return { ok: false, links: [], retryAfter: 0 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveOrganicLinks(organic, apiKey, budgetMs) {
+  const rows = (organic || []).map((row) => ({ ...row }));
+  const started = Date.now();
+  while (Date.now() - started < budgetMs) {
+    const pendingIdx = [];
+    const pendingLinks = [];
+    rows.forEach((row, idx) => {
+      if (isGotoLink(row.url)) {
+        pendingIdx.push(idx);
+        pendingLinks.push(row.url);
+      }
+    });
+    if (!pendingLinks.length) return { organic: rows, unresolved: 0 };
+
+    let retryAfter = 0;
+    let progressed = false;
+    for (let i = 0; i < pendingLinks.length; i += 100) {
+      const chunkIdx = pendingIdx.slice(i, i + 100);
+      const chunkLinks = pendingLinks.slice(i, i + 100);
+      const got = await serperResolveOnce(chunkLinks, apiKey);
+      if (!got.ok) continue;
+      retryAfter = Math.max(retryAfter, got.retryAfter || 0);
+      chunkIdx.forEach((rowIdx, n) => {
+        const next = got.links[n];
+        if (next && !isGotoLink(next)) {
+          rows[rowIdx].url = next;
+          progressed = true;
+        }
+      });
+    }
+    if (!rows.some((row) => isGotoLink(row.url))) return { organic: rows, unresolved: 0 };
+    if (!progressed && !retryAfter) break;
+
+    const waitMs = Math.max(1000, (retryAfter || 30) * 1000);
+    if (Date.now() - started + waitMs >= budgetMs) break;
+    await sleep(waitMs);
+  }
+  return {
+    organic: rows.filter((row) => row.url && !isGotoLink(row.url)),
+    unresolved: rows.filter((row) => isGotoLink(row.url)).length,
+  };
+}
+
+async function serperSearchPage(query, apiKey, page = 1) {
+  const first = await serperSearchOnce(query, apiKey, page);
+  if (first.ok) return { ...first, attempts: 1 };
+  if (!serperRetryable(first.error)) return { ...first, attempts: 1 };
+  const second = await serperSearchOnce(query, apiKey, page);
+  return { ...second, attempts: 2 };
+}
+
+async function serperSearchPages(query, apiKey, maxPages, resolveMs) {
+  const cacheKey = `${query}::pages:${maxPages}::resolved`;
   const cached = cacheGet(cacheKey);
   if (cached) return { ...cached, cached: true, attempts: 0 };
 
-  const first = await serperSearchOnce(query, apiKey, page);
-  if (first.ok) {
-    cacheSet(cacheKey, first);
-    return { ...first, cached: false, attempts: 1 };
+  const rows = [];
+  const seenKeys = new Set();
+  let attempts = 0;
+  let failed = false;
+  let error = "";
+  for (let page = 1; page <= maxPages; ) {
+    const batch = [];
+    for (let p = page; p <= maxPages && batch.length < 3; p++) batch.push(p);
+    const gotBatch = await mapPool(batch, 3, (p) => serperSearchPage(query, apiKey, p));
+    let stop = false;
+    for (const got of gotBatch) {
+      attempts += got.attempts || 0;
+      if (!got.ok) {
+        failed = true;
+        error = got.error || "serper_failed";
+        stop = true;
+        break;
+      }
+      if (!got.organic.length) {
+        stop = true;
+        break;
+      }
+      let fresh = 0;
+      for (const row of got.organic) {
+        const key = row.url || row.key;
+        if (!key || seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        rows.push(row);
+        fresh += 1;
+      }
+      if (!fresh) {
+        stop = true;
+        break;
+      }
+    }
+    if (stop) break;
+    page += batch.length;
   }
-  if (!serperRetryable(first.error)) return { ...first, cached: false, attempts: 1 };
 
-  const second = await serperSearchOnce(query, apiKey, page);
-  if (second.ok) cacheSet(cacheKey, second);
-  return { ...second, cached: false, attempts: 2 };
+  if (!rows.length && failed) {
+    return { ok: false, status: 0, error, organic: [], unresolved: 0, attempts };
+  }
+
+  const resolved = await resolveOrganicLinks(rows, apiKey, resolveMs);
+  const value = {
+    ok: true,
+    status: 200,
+    organic: resolved.organic,
+    unresolved: resolved.unresolved,
+    partial: failed,
+    error: failed ? error : "",
+  };
+  if (!resolved.unresolved && !failed) cacheSet(cacheKey, value);
+  return { ...value, cached: false, attempts };
+}
+
+async function mapPool(items, concurrency, worker) {
+  const out = new Array(items.length);
+  let next = 0;
+  async function run() {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await worker(items[i], i);
+    }
+  }
+  const n = Math.max(1, Math.min(concurrency, items.length || 1));
+  await Promise.all(Array.from({ length: items.length ? n : 0 }, run));
+  return out;
 }
 
 async function fetchSitemapUrls(sitemapUrl, hostname) {
@@ -304,25 +470,37 @@ export async function analyzeIndexedPages(opts = {}) {
 
   let serperError = "";
   let serperFailed = false;
+  let unresolvedLinks = 0;
   if (apiKey) {
     const host = hostKey(hostname);
-    const queries = [`site:${host}`];
+    const queries = [{ q: `site:${host}`, pages: pageBudget(profile), from: "site_query" }];
     if (queryBudget(profile) >= 2) {
-      queries.push(`site:${host} (viagra OR cialis OR casino OR porn OR "payday loan")`);
+      queries.push({
+        q: `site:${host} (viagra OR cialis OR casino OR porn OR "payday loan")`,
+        pages: Math.min(3, pageBudget(profile)),
+        from: "spam_query",
+      });
     }
-    if (queryBudget(profile) >= 3) queries.push(`site:${host}`);
+    const resolveMs = resolveBudgetMs(profile);
 
-    for (let i = 0; i < queries.length; i++) {
-      const page = i === 2 ? 2 : 1;
-      const got = await serperSearch(queries[i], apiKey, page);
+    for (const item of queries) {
+      const got = await serperSearchPages(item.q, apiKey, item.pages, resolveMs);
       result.serper_queries += got.attempts || 0;
+      unresolvedLinks += got.unresolved || 0;
       if (!got.ok) {
         serperFailed = true;
         serperError = got.error || "serper_failed";
         result.status = "partial";
         continue;
       }
-      for (const row of got.organic) addSample(row.url, row.title, i === 1 ? "spam_query" : "site_query");
+      if (got.unresolved || got.partial) {
+        result.status = "partial";
+        if (got.partial) {
+          serperFailed = true;
+          serperError = got.error || "serper_failed";
+        }
+      }
+      for (const row of got.organic) addSample(row.url, row.title, item.from);
     }
     result.indexed_sample = sample.map((row) => ({ url: row.url, title: row.serp_title, found_via: row.found_via }));
   } else {
@@ -349,8 +527,14 @@ export async function analyzeIndexedPages(opts = {}) {
   }
 
   const flags = [];
-  for (const cand of candidates.slice(0, 16)) {
-    const live = await fetchLive(cand.url);
+  const liveRows = await mapPool(candidates.slice(0, liveCheckCap(profile)), 4, async (cand) => ({
+    cand,
+    live: await fetchLive(cand.url),
+  }));
+  for (const row of liveRows) {
+    const cand = row?.cand;
+    const live = row?.live;
+    if (!cand || !live) continue;
     result.checked_urls += 1;
     if (live.error || live.blocked) continue;
 
@@ -408,6 +592,10 @@ export async function analyzeIndexedPages(opts = {}) {
       : `Google index sample unavailable (${serperError}). No sitemap risk URLs were available for a live check.`;
   } else if (serperFailed) {
     result.note = "Google site: sample is partial because one index query failed. A page is flagged only after a live GET confirms it.";
+  } else if (unresolvedLinks) {
+    result.note = "Google site: sample is partial because some result links could not be resolved. A page is flagged only after a live GET confirms it.";
+  } else if (sample.length > result.checked_urls) {
+    result.note = "Google site: results are a sample, not a full index. The report lists the sampled URLs. A page is flagged only after a live GET confirms it.";
   }
   if (flags.some((f) => f.kind === "spam")) {
     result.issues.push({

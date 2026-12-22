@@ -70,7 +70,7 @@
     <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
     <tbody>
       <tr><td><code>scan_id</code></td><td>string</td><td>UUID for this scan</td></tr>
-      <tr><td><code>api_version</code></td><td>string</td><td>API schema version (e.g. <code>2.1.25</code>)</td></tr>
+      <tr><td><code>api_version</code></td><td>string</td><td>API schema version (e.g. <code>2.1.26</code>)</td></tr>
       <tr><td><code>api_docs_url</code></td><td>string</td><td>URL to this documentation</td></tr>
       <tr><td><code>scan_status</code></td><td>string</td><td>Overall scan outcome — see <a href="#scan-status">scan_status</a> below</td></tr>
       <tr><td><code>site_readiness</code></td><td>object|null</td><td>Live-site check: <code>ready</code>, <code>status</code>, <code>kind</code>, <code>label</code>, <code>message</code>. Also mirrored under <code>scan_quality.site_readiness</code>.</td></tr>
@@ -200,7 +200,7 @@
   <p>Safe check only. The scanner inspects homepage HTML plus already-crawled pages, then GET-probes each unique contact form action. Shared plugin forms are deduped by fingerprint (<code>gravity-forms:gf_5</code>, etc.) and list <code>pages_found_on</code> / <code>instances_count</code>. Captcha is detected only from widgets inside the form. Search/login/newsletter stay separate. It never POSTs or submits. <code>submitted</code> is always <code>false</code>.</p>
 
   <h2>indexed_pages</h2>
-  <p>Samples Google indexed URLs with <code>site:</code> through Serper when <code>SERPER_API_KEY</code> is set. A timed-out or failed Serper query is retried once. The sample is not a complete index. Every candidate is fetched live. The note says whether those live checks actually ran. SERP titles and snippets never create a flag. Spam is reported only when the live HTML confirms hacked or injected spam. Tag, author, login, cart, and pagination URLs are not treated as spam from the path alone. Flags are low severity.</p>
+  <p>Samples Google indexed URLs with <code>site:</code> through Serper when <code>SERPER_API_KEY</code> is set. A timed-out or failed Serper query is retried once. Google <code>/goto</code> result links are resolved to the real page URL before they are kept. The scanner keeps paging <code>site:</code> results until Google returns no new URLs or the profile safety cap is reached (fast 10 pages, balanced and deep 80). The sample is not a complete index. Sampled URLs are listed in the report, and live checks are capped by profile. The note says whether those live checks actually ran. SERP titles and snippets never create a flag. Spam is reported only when the live HTML confirms hacked or injected spam. Tag, author, login, cart, and pagination URLs are not treated as spam from the path alone. Flags are low severity.</p>
 
   <h2>broken_links</h2>
   <p>Collects unique links from the homepage and crawled pages, including anchors, images, scripts, and stylesheets, then checks them with live GET. A 404 or 410 is broken only when two GETs confirm it. A 500, 502, or 504 is broken only when a delayed third GET also confirms it. 401, 403, 429, 503, challenges, timeouts, and DNS failures stay unverified. Redirects that end on a working page are not broken. mailto, tel, javascript, data, Cloudflare <code>/cdn-cgi/l/email-protection</code>, and <code>add-to-cart</code> action links are skipped. The check is capped by scan profile and is not a full-site crawl. Flags are low severity and do not change the SEO score by themselves.</p>
@@ -214,7 +214,7 @@
   <h2>Example: successful scan (<code>scan_status: complete</code>)</h2>
   <pre>{
   "scan_id": "43821e3d-d12c-4dd9-8e62-b30768bebea7",
-  "api_version": "2.1.25",
+  "api_version": "2.1.26",
   "scan_status": "complete",
   "url": "https://preferredroofinginc.com/",
   "grade": "C",
@@ -237,7 +237,7 @@
   <p>When the scanner hits a Cloudflare “Verify you are human”, “Just a moment…”, or similar WAF challenge, the HTTP request may still return 200/403 with challenge HTML. The API returns a saved JSON report but marks the scan as blocked so enrichment does not treat it as a real audit.</p>
   <pre>{
   "scan_id": "c4e91a9d-9227-4f50-bd8d-f1bc241e1bc2",
-  "api_version": "2.1.25",
+  "api_version": "2.1.26",
   "scan_status": "blocked",
   "url": "https://example.com/",
   "page_title": "Just a moment...",
@@ -281,7 +281,7 @@
   <h2>Example: placeholder / parking page (<code>scan_status: placeholder</code>)</h2>
   <pre>{
   "scan_id": "63c7ffc6-e82a-4321-8184-48932efec933",
-  "api_version": "2.1.25",
+  "api_version": "2.1.26",
   "scan_status": "placeholder",
   "url": "https://www.doggiedoos.net/",
   "grade": null,
