@@ -4,7 +4,7 @@ export const PAGE_ISSUE_META = {
   missing_title: {
     label: "Missing page title",
     severity: "high",
-    fix: "Add a unique <title> tag — aim for 50–60 characters with your primary keyword.",
+    fix: "Add a unique <title> tag — aim for 45–60 characters with your primary keyword.",
   },
   title_too_long: {
     label: "Title too long",
@@ -14,17 +14,22 @@ export const PAGE_ISSUE_META = {
   title_too_short: {
     label: "Title too short",
     severity: "low",
-    fix: "Expand the title to at least 10 characters with descriptive keywords.",
+    fix: "Expand the title to 45–60 characters with descriptive keywords.",
   },
   missing_meta_description: {
     label: "Missing meta description",
     severity: "high",
-    fix: "Add a meta description (120–160 characters) that summarizes the page for search snippets.",
+    fix: "Add a meta description (130–150 characters) that summarizes the page for search snippets.",
   },
   meta_desc_too_long: {
     label: "Meta description too long",
     severity: "medium",
     fix: "Trim the meta description to under 170 characters to avoid truncation.",
+  },
+  meta_desc_too_short: {
+    label: "Meta description too short",
+    severity: "low",
+    fix: "Expand the meta description to 130–150 characters so the snippet can carry a clear value proposition.",
   },
   missing_h1: {
     label: "Missing H1 heading",

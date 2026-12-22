@@ -77,7 +77,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.19";
+const API_VERSION = "2.1.20";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -1732,7 +1732,7 @@ async function runScan(url, options = {}) {
       severity: "high",
       title: "Missing page title",
       evidence: "No <title> tag detected on the scanned page.",
-      recommendation: "Add a keyword-relevant title tag under 60 characters.",
+      recommendation: "Add a keyword-relevant title tag of 45–60 characters.",
     });
   }
   if (!metaDescription) {
@@ -1741,7 +1741,7 @@ async function runScan(url, options = {}) {
       severity: "high",
       title: "Missing meta description",
       evidence: "No meta description found.",
-      recommendation: "Add a compelling 140-160 character meta description.",
+      recommendation: "Add a compelling 130–150 character meta description.",
     });
   }
   if (!hasH1) {

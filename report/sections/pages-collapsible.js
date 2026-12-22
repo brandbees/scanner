@@ -9,7 +9,9 @@ function pageHighlightBadges(page) {
   const badges = [];
   if ((page.issues || []).includes("noindex")) badges.push('<span class="hl hl--bad">NOINDEX</span>');
   if ((page.issues || []).includes("missing_title")) badges.push('<span class="hl hl--bad">No title</span>');
+  if ((page.issues || []).includes("title_too_short")) badges.push('<span class="hl hl--warn">Short title</span>');
   if ((page.issues || []).includes("missing_meta_description")) badges.push('<span class="hl hl--warn">No meta</span>');
+  if ((page.issues || []).includes("meta_desc_too_short")) badges.push('<span class="hl hl--warn">Short meta</span>');
   if ((page.issues || []).includes("missing_h1")) badges.push('<span class="hl hl--warn">No H1</span>');
   if ((page.issues || []).includes("thin_content")) badges.push('<span class="hl hl--warn">Thin</span>');
   if ((page.schema_types || []).length) {
