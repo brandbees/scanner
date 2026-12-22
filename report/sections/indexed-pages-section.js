@@ -12,7 +12,7 @@ export function renderIndexedPagesSection(result) {
   const unwanted = flagged.filter((f) => f.kind === "unwanted");
   const status = spam.length || unwanted.length ? "Needs a look" : data.status === "ok" ? "No confirmed spam" : "Sample limited";
 
-  const sampleRows = sample.slice(0, 10).map((row) => `
+  const sampleRows = sample.map((row) => `
     <li><a href="${esc(row.url)}" target="_blank" rel="noopener">${esc(row.url)}</a>${row.title ? ` <span>${esc(row.title)}</span>` : ""}</li>
   `).join("");
 
