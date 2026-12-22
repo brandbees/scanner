@@ -47,6 +47,7 @@ import { buildReportHtml } from "./report/report-builder.js";
 import { warmScreenshot } from "./report/helpers.js";
 import { fetchRobotsTxt, analyzeRobotsTxt } from "./robots-txt.js";
 import { analyzeContactForms } from "./contact-forms.js";
+import { analyzeIndexedPages } from "./indexed-pages.js";
 
 const PORT = Number(process.env.PORT || 9001);
 const HOST = String(process.env.HOST || "0.0.0.0");
@@ -77,7 +78,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.20";
+const API_VERSION = "2.1.21";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -1991,6 +1992,22 @@ async function runScan(url, options = {}) {
   } catch (e) {
     console.warn("[contact-forms] failed:", e && e.message);
   }
+
+  let indexedPages = null;
+  if (runFullAnalysis) {
+    try {
+      indexedPages = await analyzeIndexedPages({
+        finalUrl,
+        homepageHtml: text,
+        homepageTitle: title || null,
+        sitemapUrl: hasSitemap ? sitemapUrl : "",
+        profile: scanProfile,
+      });
+      for (const extra of indexedPages.issues || []) pushIssue(issues, extra);
+    } catch (e) {
+      console.warn("[indexed-pages] failed:", e && e.message);
+    }
+  }
   if (siteSeo?.pages) {
     for (const page of siteSeo.pages) delete page._html;
   }
@@ -2134,6 +2151,7 @@ async function runScan(url, options = {}) {
     seo_audit: seoForJson,
     robots_txt: robotsTxt,
     contact_forms: contactForms,
+    indexed_pages: indexedPages,
     site_seo: runFullAnalysis ? siteSeo : null,
     dns_checks: runFullAnalysis ? dnsChecks : null,
     hosting_detection: runFullAnalysis ? hostingDetection : null,

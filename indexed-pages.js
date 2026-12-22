@@ -1,0 +1,407 @@
+/**
+ * Sample Google-indexed URLs via Serper, then confirm spam/unwanted pages
+ * only after a live GET. SERP titles and snippets never create a flag.
+ */
+
+import { fetchHtmlResilient, looksBlocked } from "./scanner-http.js";
+
+const SERPER_URL = "https://google.serper.dev/search";
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const serperCache = new Map();
+
+const PHARMA_PATTERNS = [
+  /\b(?:buy|cheap|order|discount)\s+(?:viagra|cialis|levitra|xanax|valium|tramadol|ambien|adderall|phentermine)\b/i,
+  /\b(?:viagra|cialis|levitra)\s+(?:online|pills?|tablets?|without\s+prescription)\b/i,
+  /\bcanadian\s+pharmacy\b/i,
+  /\bonline\s+pharmacy\s+no\s+prescription\b/i,
+];
+
+const CASINO_DOORWAY = /\b(?:online casino|casino bonus|free slots?|sports betting|poker online)\b/i;
+const ADULT_DOORWAY = /\b(?:watch porn|free porn|xxx videos?|live sex cams?)\b/i;
+const SPAM_ANCHOR = /\b(?:viagra|cialis|casino|porn|payday loan|replica watches)\b/i;
+const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
+const RISK_PATH_RE = /(?:viagra|cialis|levitra|casino|porn|xxx|replica|payday|tramadol|xanax)/i;
+const SKIP_PATH_RE = /\/(?:tag|tags|category|author|page|search|feed|cart|checkout|login|my-account|wp-admin|wp-login)(?:\/|$)/i;
+
+function hostKey(hostname) {
+  return String(hostname || "").toLowerCase().replace(/^www\./, "");
+}
+
+function sameSite(url, hostname) {
+  try {
+    return hostKey(new URL(url).hostname) === hostKey(hostname);
+  } catch {
+    return false;
+  }
+}
+
+function visibleText(html) {
+  return String(html || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function pageTitle(html) {
+  const m = String(html || "").match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  return m ? m[1].replace(/\s+/g, " ").trim() : "";
+}
+
+function cjkCount(text) {
+  return (String(text || "").match(CJK_RE) || []).length;
+}
+
+function nicheHits(text) {
+  const src = String(text || "");
+  return {
+    pharma: PHARMA_PATTERNS.filter((re) => re.test(src)).length,
+    casino: CASINO_DOORWAY.test(src),
+    adult: ADULT_DOORWAY.test(src),
+  };
+}
+
+function hiddenSpam(html) {
+  const re = /<(?:span|div|p)[^>]*style\s*=\s*['"][^'"]*(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0)[^'"]*['"][^>]*>[\s\S]{0,800}?(?:viagra|cialis|levitra|casino bonus|payday loan)[\s\S]{0,400}?<\/(?:span|div|p)>/i;
+  return re.test(String(html || ""));
+}
+
+function spamAnchorLinks(html, hostname) {
+  const links = [];
+  const re = /<a\b[^>]*href\s*=\s*['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(String(html || "")))) {
+    const href = m[1];
+    const label = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    if (!SPAM_ANCHOR.test(label)) continue;
+    try {
+      const abs = new URL(href, `https://${hostname}/`);
+      if (!/^https?:$/i.test(abs.protocol)) continue;
+      if (hostKey(abs.hostname) === hostKey(hostname)) continue;
+      links.push(abs.hostname);
+    } catch { /* skip */ }
+  }
+  return [...new Set(links)];
+}
+
+function robotsNoindex(html) {
+  const m = String(html || "").match(/<meta\b[^>]*name\s*=\s*['"]robots['"][^>]*>/i);
+  if (!m) return false;
+  return /\bnoindex\b/i.test(m[0]);
+}
+
+/**
+ * Confirm spam only from live HTML. Homepage niche blocks topic false positives.
+ * @returns {{ flag: string, reasons: string[] } | null}
+ */
+export function confirmSpamFromLivePage({ url, html, homepageHtml, homepageText, homepageTitle, hostname }) {
+  const title = pageTitle(html);
+  const text = visibleText(html);
+  const home = nicheHits(`${homepageTitle || ""} ${homepageText || ""}`);
+  const page = nicheHits(`${title} ${text}`);
+  const reasons = [];
+
+  const cjkTitle = cjkCount(title);
+  const cjkHome = cjkCount(homepageTitle || "");
+  if (cjkTitle >= 8 && cjkHome < 3 && cjkCount(text) >= 20) {
+    reasons.push("Live title and body are CJK keyword-stuffed while the homepage is not.");
+  }
+
+  if (hiddenSpam(html) && !hiddenSpam(homepageHtml || "") && home.pharma === 0 && !home.casino) {
+    reasons.push("Hidden block contains commercial spam keywords that the homepage does not.");
+  }
+
+  const pharmaTitle = PHARMA_PATTERNS.some((re) => re.test(title));
+  if (page.pharma >= 2 && home.pharma === 0 && (pharmaTitle || hiddenSpam(html))) {
+    reasons.push("Live page matches multiple pharmacy-spam phrases absent from the homepage.");
+  }
+
+  const doorway = (page.casino && !home.casino) || (page.adult && !home.adult);
+  const foreignSpamLinks = spamAnchorLinks(html, hostname);
+  if (doorway && foreignSpamLinks.length >= 3) {
+    reasons.push("Doorway title/topic is absent from the homepage and the page pushes spam anchors to other domains.");
+  }
+
+  if (!reasons.length) return null;
+  // One unambiguous hack signal is enough. Topic words alone never flag.
+  const strong = reasons.some((r) => /CJK|Hidden block|pharmacy-spam|Doorway/.test(r));
+  if (!strong) return null;
+  return { flag: "spam", reasons, title, url };
+}
+
+function cacheGet(key) {
+  const hit = serperCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CACHE_TTL_MS) {
+    serperCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function cacheSet(key, value) {
+  serperCache.set(key, { at: Date.now(), value });
+}
+
+async function serperSearch(query, apiKey, page = 1) {
+  const cacheKey = `${query}::${page}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return { ...cached, cached: true };
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const res = await fetch(SERPER_URL, {
+      method: "POST",
+      headers: {
+        "X-API-KEY": apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ q: query, num: 10, page }),
+      signal: ctrl.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: `serper_http_${res.status}`, organic: [] };
+    }
+    const organic = Array.isArray(data.organic) ? data.organic : [];
+    const value = {
+      ok: true,
+      status: res.status,
+      organic: organic.map((row) => ({
+        url: row.link || row.url || "",
+        title: row.title || "",
+      })).filter((row) => row.url),
+    };
+    cacheSet(cacheKey, value);
+    return { ...value, cached: false };
+  } catch (e) {
+    return { ok: false, status: 0, error: e && e.name === "AbortError" ? "serper_timeout" : "serper_failed", organic: [] };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchSitemapUrls(sitemapUrl, hostname) {
+  if (!sitemapUrl) return [];
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const res = await fetch(sitemapUrl, { signal: ctrl.signal, redirect: "follow" });
+    const xml = await res.text();
+    if (!res.ok || !xml) return [];
+    const locs = [...xml.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)].map((m) => m[1].trim());
+    const pageUrls = [];
+    const childMaps = [];
+    for (const loc of locs) {
+      if (!sameSite(loc, hostname)) continue;
+      if (/\.xml(?:$|\?)/i.test(loc)) childMaps.push(loc);
+      else pageUrls.push(loc);
+    }
+    if (!pageUrls.length && childMaps[0]) {
+      const child = await fetch(childMaps[0], { signal: ctrl.signal, redirect: "follow" });
+      const childXml = await child.text();
+      for (const m of childXml.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)) {
+        const loc = m[1].trim();
+        if (sameSite(loc, hostname) && !/\.xml(?:$|\?)/i.test(loc)) pageUrls.push(loc);
+      }
+    }
+    return [...new Set(pageUrls)].slice(0, 40);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchLive(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const got = await fetchHtmlResilient(url, { signal: ctrl.signal, maxAttempts: 2 });
+    const status = got.response?.status || 0;
+    const html = got.text || "";
+    return {
+      status,
+      html,
+      blocked: !!got.blocked || looksBlocked(status, html),
+      finalUrl: got.response?.url || url,
+    };
+  } catch {
+    return { status: 0, html: "", blocked: false, finalUrl: url, error: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function queryBudget(profile) {
+  if (profile === "deep") return 3;
+  if (profile === "fast") return 1;
+  return 2;
+}
+
+/**
+ * @param {object} opts
+ */
+export async function analyzeIndexedPages(opts = {}) {
+  const finalUrl = opts.finalUrl;
+  const homepageHtml = opts.homepageHtml || "";
+  const homepageTitle = opts.homepageTitle || pageTitle(homepageHtml);
+  const homepageText = visibleText(homepageHtml);
+  const profile = String(opts.profile || "balanced").toLowerCase();
+  const sitemapUrl = opts.sitemapUrl || "";
+  const apiKey = String(process.env.SERPER_API_KEY || "").trim();
+
+  let hostname = "";
+  try { hostname = new URL(finalUrl).hostname; } catch { hostname = ""; }
+
+  const result = {
+    mode: "sample_and_confirm",
+    source: apiKey ? "serper_google" : "unavailable",
+    note: "Google site: results are a sample, not a full index. A page is flagged only after a live GET confirms it.",
+    query: hostname ? `site:${hostKey(hostname)}` : null,
+    indexed_sample: [],
+    flagged: [],
+    checked_urls: 0,
+    serper_queries: 0,
+    status: "ok",
+    issues: [],
+  };
+
+  if (!hostname) {
+    result.status = "skipped";
+    result.note = "Indexed-page check skipped because the scan URL was invalid.";
+    return result;
+  }
+
+  const sample = [];
+  const seen = new Set();
+  const addSample = (url, title, from) => {
+    if (!url || !sameSite(url, hostname)) return;
+    const key = url.split("#")[0];
+    if (seen.has(key)) return;
+    seen.add(key);
+    sample.push({ url: key, serp_title: title || null, found_via: from });
+  };
+
+  if (apiKey) {
+    const host = hostKey(hostname);
+    const queries = [`site:${host}`];
+    if (queryBudget(profile) >= 2) {
+      queries.push(`site:${host} (viagra OR cialis OR casino OR porn OR "payday loan")`);
+    }
+    if (queryBudget(profile) >= 3) queries.push(`site:${host}`);
+
+    for (let i = 0; i < queries.length; i++) {
+      const page = i === 2 ? 2 : 1;
+      const got = await serperSearch(queries[i], apiKey, page);
+      result.serper_queries += got.cached ? 0 : 1;
+      if (!got.ok) {
+        result.status = "partial";
+        result.note = `Google index sample unavailable (${got.error}). Live page checks still ran on sitemap URLs.`;
+        continue;
+      }
+      for (const row of got.organic) addSample(row.url, row.title, i === 1 ? "spam_query" : "site_query");
+    }
+    result.indexed_sample = sample.map((row) => ({ url: row.url, title: row.serp_title, found_via: row.found_via }));
+  } else {
+    result.status = "no_key";
+    result.note = "SERPER_API_KEY is not set, so Google indexed pages were not sampled. Sitemap URLs were still checked live.";
+  }
+
+  const sitemapUrls = await fetchSitemapUrls(sitemapUrl, hostname);
+  const candidates = [];
+  const queued = new Set();
+  const queue = (url, meta) => {
+    const key = String(url || "").split("#")[0];
+    if (!key || queued.has(key) || !sameSite(key, hostname)) return;
+    queued.add(key);
+    candidates.push({ url: key, ...meta });
+  };
+
+  for (const row of sample) queue(row.url, { fromIndex: true, serp_title: row.serp_title });
+  for (const url of sitemapUrls) {
+    let pathName = "/";
+    try { pathName = new URL(url).pathname || "/"; } catch { /* noop */ }
+    if (RISK_PATH_RE.test(pathName) && !SKIP_PATH_RE.test(pathName)) {
+      queue(url, { fromIndex: false, serp_title: null });
+    }
+  }
+
+  const flags = [];
+  for (const cand of candidates.slice(0, 16)) {
+    const live = await fetchLive(cand.url);
+    result.checked_urls += 1;
+    if (live.error || live.blocked) continue;
+
+    if (cand.fromIndex && (live.status === 404 || live.status === 410)) {
+      flags.push({
+        url: cand.url,
+        kind: "unwanted",
+        label: "Indexed URL now missing",
+        evidence: `Google sample lists this URL and the live GET returned HTTP ${live.status}.`,
+        reasons: ["Confirmed live 404/410 on an indexed sample URL."],
+      });
+      continue;
+    }
+
+    if (live.status < 200 || live.status >= 300 || !live.html) continue;
+
+    if (cand.fromIndex && robotsNoindex(live.html)) {
+      flags.push({
+        url: cand.url,
+        kind: "unwanted",
+        label: "Indexed page is noindex",
+        evidence: "Google sample still lists this URL, and the live page sends noindex.",
+        reasons: ["Live robots meta contains noindex."],
+      });
+    }
+
+    const spam = confirmSpamFromLivePage({
+      url: cand.url,
+      html: live.html,
+      homepageHtml,
+      homepageText,
+      homepageTitle,
+      hostname,
+    });
+    if (spam) {
+      flags.push({
+        url: cand.url,
+        kind: "spam",
+        label: "Confirmed spam page",
+        evidence: spam.reasons[0],
+        reasons: spam.reasons,
+        title: spam.title || null,
+      });
+    }
+  }
+
+  result.flagged = flags;
+  if (flags.some((f) => f.kind === "spam")) {
+    result.issues.push({
+      category: "seo",
+      severity: "low",
+      title: "Confirmed spam pages found",
+      evidence: `${flags.filter((f) => f.kind === "spam").length} URL(s) were confirmed as spam after a live page check.`,
+      recommendation: "Remove the hacked or injected pages, then request reindexing only after the live URLs are clean.",
+      affected_urls: flags.filter((f) => f.kind === "spam").map((f) => f.url),
+    });
+  }
+  const unwanted = flags.filter((f) => f.kind === "unwanted");
+  if (unwanted.length) {
+    result.issues.push({
+      category: "seo",
+      severity: "low",
+      title: "Unwanted indexed URLs found",
+      evidence: `${unwanted.length} sampled indexed URL(s) are missing or marked noindex on the live site.`,
+      recommendation: "Fix or remove those URLs, keep noindex crawlable until Google drops them, and refresh the sitemap.",
+      affected_urls: unwanted.map((f) => f.url),
+    });
+  }
+
+  return result;
+}
