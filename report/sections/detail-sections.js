@@ -53,10 +53,12 @@ export function renderTrackingSection(tracking) {
   <div class="card">
     <h3>Analytics &amp; tracking</h3>
     <p class="card-lead">Marketing tags detected in page source.</p>
+    <div class="table-scroll">
     <table class="data">
       <thead><tr><th>Tool</th><th>Status</th><th>IDs</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    </div>
   </div>`;
 }
 
@@ -77,9 +79,9 @@ export function renderSecurityExtras(result) {
   <div class="card">
     <h3>Security deep scan</h3>
     <p class="card-lead">Malware signals, threat intel hits, and known plugin vulnerabilities.</p>
-    ${malRows ? `<h4 style="font-size:.9rem;font-weight:800;margin-bottom:8px">Malware flags (${malware.length})</h4><table class="data" style="margin-bottom:14px"><tbody>${malRows}</tbody></table>` : ""}
-    ${threatRows ? `<h4 style="font-size:.9rem;font-weight:800;margin-bottom:8px">Threat intel (${threats.length})</h4><table class="data" style="margin-bottom:14px"><tbody>${threatRows}</tbody></table>` : ""}
-    ${vulnRows ? `<h4 style="font-size:.9rem;font-weight:800;margin-bottom:8px">Plugin vulnerabilities (${vulns.length})</h4><table class="data"><thead><tr><th>Plugin</th><th>Severity</th><th>Detail</th></tr></thead><tbody>${vulnRows}</tbody></table>` : ""}
+    ${malRows ? `<h4 style="font-size:.9rem;font-weight:800;margin-bottom:8px">Malware flags (${malware.length})</h4><div class="table-scroll"><table class="data" style="margin-bottom:14px"><tbody>${malRows}</tbody></table></div>` : ""}
+    ${threatRows ? `<h4 style="font-size:.9rem;font-weight:800;margin-bottom:8px">Threat intel (${threats.length})</h4><div class="table-scroll"><table class="data" style="margin-bottom:14px"><tbody>${threatRows}</tbody></table></div>` : ""}
+    ${vulnRows ? `<h4 style="font-size:.9rem;font-weight:800;margin-bottom:8px">Plugin vulnerabilities (${vulns.length})</h4><div class="table-scroll"><table class="data"><thead><tr><th>Plugin</th><th>Severity</th><th>Detail</th></tr></thead><tbody>${vulnRows}</tbody></table></div>` : ""}
   </div>`;
 }
 
