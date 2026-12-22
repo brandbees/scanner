@@ -38,7 +38,7 @@ export function renderBrokenLinksSection(result) {
       <div class="robots-meter"><div class="robots-meter__k">Checked</div><div class="robots-meter__n">${data.checked || 0}</div><div class="robots-meter__h">Capped sample, not a full-site crawl</div></div>
       <div class="robots-meter"><div class="robots-meter__k">Confirmed broken</div><div class="robots-meter__n">${broken.length}</div><div class="robots-meter__h">${unverified.length} unverified · ${skipped.length} skipped</div></div>
     </div>
-    ${broken.length ? `<div class="form-grid">${linkCards(broken, true)}</div>` : `<p class="robots-note">No link was confirmed broken on two live GETs.</p>`}
+    ${broken.length ? `<div class="form-grid">${linkCards(broken, true)}</div>` : `<p class="robots-note">No link was confirmed broken on live GETs.</p>`}
     ${unverified.length ? `<div class="robots-lane"><div class="robots-lane__title">Unverified links</div><div class="form-grid">${linkCards(unverified, false)}</div></div>` : ""}
   </div>`;
 }

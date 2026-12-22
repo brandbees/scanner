@@ -303,7 +303,7 @@ export function buildReportHtml(result, opts = {}) {
     ${sectionHead("Index", "Indexed pages", "Google site: sample, then a live check. Spam is flagged only when the fetched page confirms it.", "sec-indexed-head")}
     ${renderIndexedPagesSection(result)}
 
-    ${sectionHead("Links", "Broken links", "Internal and external links are checked live. A link is broken only after two GETs confirm it.", "sec-links-head")}
+    ${sectionHead("Links", "Broken links", "Internal and external links are checked live. A 404 or 410 needs two matching GETs. A 500, 502, or 504 needs a delayed third GET.", "sec-links-head")}
     ${renderBrokenLinksSection(result)}
 
     ${sectionHead("SEO", "On-page SEO & structured data", "BrandBees on-page audit — titles, meta, crawl, schema, and content (this is the On-page SEO meter above).", "sec-seo-head")}

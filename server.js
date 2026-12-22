@@ -79,7 +79,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.24";
+const API_VERSION = "2.1.25";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
