@@ -24,6 +24,7 @@ import { renderMajorIssuesSection } from "./sections/major-issues.js";
 import { renderRobotsSection } from "./sections/robots-section.js";
 import { renderContactFormsSection } from "./sections/contact-forms-section.js";
 import { renderIndexedPagesSection } from "./sections/indexed-pages-section.js";
+import { renderBrokenLinksSection } from "./sections/broken-links-section.js";
 
 function scoreLabel(n, type) {
   const labels = {
@@ -54,6 +55,7 @@ function renderReportNav() {
     ["#sec-robots", "Crawlers"],
     ["#sec-forms", "Forms"],
     ["#sec-indexed", "Index"],
+    ["#sec-links", "Links"],
     ["#sec-seo-tools", "SEO tools"],
     ["#sec-schema-url", "Schema by URL"],
     ["#sec-page-seo", "Page SEO"],
@@ -300,6 +302,9 @@ export function buildReportHtml(result, opts = {}) {
 
     ${sectionHead("Index", "Indexed pages", "Google site: sample, then a live check. Spam is flagged only when the fetched page confirms it.", "sec-indexed-head")}
     ${renderIndexedPagesSection(result)}
+
+    ${sectionHead("Links", "Broken links", "Internal and external links are checked live. A link is broken only after two GETs confirm it.", "sec-links-head")}
+    ${renderBrokenLinksSection(result)}
 
     ${sectionHead("SEO", "On-page SEO & structured data", "BrandBees on-page audit — titles, meta, crawl, schema, and content (this is the On-page SEO meter above).", "sec-seo-head")}
     ${renderSeoToolsSection(seoTools)}

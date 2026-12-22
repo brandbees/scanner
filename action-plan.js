@@ -103,7 +103,9 @@ function resolveAffectedUrls(issue, result) {
         urls = cp.noindex_pages || [];
         break;
       case "Broken internal links detected":
-        urls = (cp.broken_links || []).map((b) => b.broken_url || b.found_on).filter(Boolean);
+      case "Confirmed broken links found":
+        urls = (result.broken_links?.broken || []).map((b) => b.url).filter(Boolean);
+        if (!urls.length) urls = (cp.broken_links || []).map((b) => b.broken_url || b.found_on).filter(Boolean);
         break;
       case "Canonical URL inconsistencies found":
         urls = (result.site_seo?.pages || [])

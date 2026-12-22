@@ -48,6 +48,7 @@ import { warmScreenshot } from "./report/helpers.js";
 import { fetchRobotsTxt, analyzeRobotsTxt } from "./robots-txt.js";
 import { analyzeContactForms } from "./contact-forms.js";
 import { analyzeIndexedPages } from "./indexed-pages.js";
+import { analyzeBrokenLinks } from "./broken-links.js";
 
 const PORT = Number(process.env.PORT || 9001);
 const HOST = String(process.env.HOST || "0.0.0.0");
@@ -78,7 +79,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.22";
+const API_VERSION = "2.1.23";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -2008,6 +2009,32 @@ async function runScan(url, options = {}) {
       console.warn("[indexed-pages] failed:", e && e.message);
     }
   }
+
+  let brokenLinks = null;
+  if (runFullAnalysis) {
+    try {
+      brokenLinks = await analyzeBrokenLinks({
+        finalUrl,
+        homepageHtml: text,
+        crawlPages: siteSeo?.pages || [],
+        profile: scanProfile,
+      });
+      for (const extra of brokenLinks.issues || []) pushIssue(issues, extra);
+      if (siteSeo?.cross_page && siteSeo?.summary) {
+        const confirmedInternal = (brokenLinks.broken || [])
+          .filter((row) => row.kind === "internal")
+          .map((row) => ({
+            broken_url: row.url,
+            status_code: row.status,
+            found_on: (row.found_on || [])[0] || null,
+          }));
+        siteSeo.cross_page.broken_links = confirmedInternal;
+        siteSeo.summary.broken_link_count = confirmedInternal.length;
+      }
+    } catch (e) {
+      console.warn("[broken-links] failed:", e && e.message);
+    }
+  }
   if (siteSeo?.pages) {
     for (const page of siteSeo.pages) delete page._html;
   }
@@ -2152,6 +2179,7 @@ async function runScan(url, options = {}) {
     robots_txt: robotsTxt,
     contact_forms: contactForms,
     indexed_pages: indexedPages,
+    broken_links: brokenLinks,
     site_seo: runFullAnalysis ? siteSeo : null,
     dns_checks: runFullAnalysis ? dnsChecks : null,
     hosting_detection: runFullAnalysis ? hostingDetection : null,
