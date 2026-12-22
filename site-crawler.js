@@ -326,16 +326,13 @@ export async function crawlSite(startUrl, opts = {}) {
       visited.add(normKey);
       visited.add(finalKey);
 
-      if (statusCode === 0 || statusCode >= 400) {
-        brokenLinks.push({ broken_url: url, status_code: statusCode, found_on: foundOn || null });
-        continue;
-      }
-
       if (redirectChain.length > 0) {
         redirectChains.push({ from: url, to: finalUrl, chain: redirectChain });
       }
 
-      if (isUnverifiedPage(statusCode, html)) {
+      // Timeouts, blocks, and HTTP errors are not confirmed broken links here.
+      // broken-links.js rechecks candidates and flags only confirmed failures.
+      if (statusCode === 0 || statusCode >= 400 || isUnverifiedPage(statusCode, html)) {
         blockedPages.push({
           url: finalUrl || url,
           status_code: statusCode,
@@ -463,18 +460,6 @@ export function siteIssuesFromCrawl(siteSeo) {
   if (!siteSeo) return [];
   const issues = [];
   const { summary, cross_page } = siteSeo;
-
-  if (cross_page.broken_links.length > 0) {
-    const urls = [...new Set(cross_page.broken_links.map((b) => b.broken_url || b.found_on).filter(Boolean))];
-    issues.push({
-      category: "seo",
-      severity: "medium",
-      title: "Broken internal links detected",
-      evidence: `${cross_page.broken_links.length} internal URL(s) returned an error (404/timeout).`,
-      recommendation: "Fix or redirect broken URLs. Broken links hurt user experience and crawl efficiency.",
-      affected_urls: urls,
-    });
-  }
 
   if (cross_page.duplicate_titles.length > 0) {
     const urls = [...new Set(cross_page.duplicate_titles.flatMap((d) => d.urls || []))];
