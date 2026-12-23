@@ -16,20 +16,7 @@
 //   }
 
 import { resolveWordPressDisplayNames } from "./wp-directory.js";
-
-function compareVersions(a, b) {
-  // Returns -1 if a < b, 0 if equal, +1 if a > b. Tolerant of suffixes.
-  const pa = String(a || "").split(/[^\d]+/).filter(Boolean).map((n) => parseInt(n, 10));
-  const pb = String(b || "").split(/[^\d]+/).filter(Boolean).map((n) => parseInt(n, 10));
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const x = pa[i] || 0;
-    const y = pb[i] || 0;
-    if (x < y) return -1;
-    if (x > y) return 1;
-  }
-  return 0;
-}
+import { coreVersionFromHtml, extractWpAssets } from "./plugin-inventory.js";
 
 function pushUnique(arr, predicate, value) {
   if (!arr.some(predicate)) arr.push(value);
@@ -84,6 +71,7 @@ function detectWordPressBasic({ html, $ }) {
   let version = null;
   const genMatch = generator.match(/WordPress\s+([\d.]+)/i);
   if (genMatch) version = genMatch[1];
+  if (!version) version = coreVersionFromHtml(html);
 
   // NOTE: Do NOT use ?ver= from wp-includes paths as a fallback — those paths
   // also load jQuery, lodash, and other bundled libraries whose version numbers
@@ -91,43 +79,6 @@ function detectWordPressBasic({ html, $ }) {
   // Version is resolved via RSS feed / readme.html in detectCms() if not found here.
 
   return { detected: wpHints >= 2 || !!genMatch, version, hints: wpHints };
-}
-
-// Returns null for version strings that are clearly NOT real plugin versions:
-// - Pure Unix timestamps (10-digit numbers ≥ 1000000000) used for cache-busting
-// - Very long numbers (>10 digits) — also timestamp variants
-// - Empty / whitespace strings
-function sanitiseVer(ver) {
-  if (!ver) return null;
-  const s = String(ver).trim();
-  if (!s) return null;
-  // Reject pure-numeric strings that look like Unix timestamps (≥ 9 digits)
-  if (/^\d{9,}$/.test(s)) return null;
-  return s;
-}
-
-function extractWpAssets(html) {
-  // Find all /wp-content/plugins/<slug>/... and /wp-content/themes/<slug>/...
-  const pluginRe = /\/wp-content\/plugins\/([a-z0-9][a-z0-9_\-]*)\/[^"'?\s>]*(?:\?ver=([\w.\-]+))?/gi;
-  const themeRe  = /\/wp-content\/themes\/([a-z0-9][a-z0-9_\-]*)\/[^"'?\s>]*(?:\?ver=([\w.\-]+))?/gi;
-  const plugins = new Map();
-  for (const m of html.matchAll(pluginRe)) {
-    const slug = m[1].toLowerCase();
-    const ver = sanitiseVer(m[2]);
-    const cur = plugins.get(slug);
-    if (!cur) { plugins.set(slug, { slug, version: ver, source: "asset_url" }); continue; }
-    if (!cur.version && ver) cur.version = ver;
-    else if (cur.version && ver && compareVersions(ver, cur.version) > 0) cur.version = ver;
-  }
-  const themes = new Map();
-  for (const m of html.matchAll(themeRe)) {
-    const slug = m[1].toLowerCase();
-    const ver = sanitiseVer(m[2]);
-    const cur = themes.get(slug);
-    if (!cur) { themes.set(slug, { slug, version: ver }); continue; }
-    if (!cur.version && ver) cur.version = ver;
-  }
-  return { plugins: [...plugins.values()], themes: [...themes.values()] };
 }
 
 function normalizeBaseUrl(base) {
