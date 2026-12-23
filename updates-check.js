@@ -50,9 +50,9 @@ function cleanVersion(ver) {
 }
 
 function pluginCap(profile) {
-  if (profile === "deep") return 80;
-  if (profile === "fast") return 30;
-  return 50;
+  if (profile === "deep") return 120;
+  if (profile === "fast") return 40;
+  return 80;
 }
 
 async function fetchJson(url, timeoutMs = 8000) {

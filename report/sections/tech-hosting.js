@@ -1,4 +1,10 @@
-import { esc } from "../helpers.js";
+import { displayPluginName, esc } from "../helpers.js";
+
+function statusTag(status) {
+  if (status === "current") return "tag--ok";
+  if (status === "outdated" || status === "unsupported") return "tag--warn";
+  return "";
+}
 
 export function renderTechSection(result) {
   const tech = result.tech_detected;
@@ -17,14 +23,22 @@ export function renderTechSection(result) {
     : "";
 
   const plugins = wp?.plugins || [];
+  const updatesBySlug = new Map((result.updates?.plugins || []).map((row) => [row.slug, row]));
   const pluginRows = plugins.length
-    ? plugins.map((p) => `
+    ? plugins.map((p) => {
+      const update = updatesBySlug.get(p.slug) || {};
+      const installed = update.installed || p.version || "";
+      const latest = update.latest || "";
+      const status = update.status || (installed ? "unknown" : "unknown");
+      return `
       <tr>
-        <td><strong>${esc(p.name || p.slug)}</strong><br/><span style="font-size:12px;color:#94a3b8">${esc(p.slug)}</span></td>
-        <td>${p.version ? esc(p.version) : "—"}</td>
-        <td><span class="tag tag--ok">Detected</span></td>
-      </tr>`).join("")
-    : `<tr><td colspan="3" style="color:#64748b">No plugin files or page assets were confirmed.</td></tr>`;
+        <td><strong>${esc(displayPluginName(p.slug, p.name))}</strong><br/><span style="font-size:12px;color:#94a3b8">${esc(p.slug)}</span></td>
+        <td>${installed ? esc(installed) : "—"}</td>
+        <td>${latest ? esc(latest) : "—"}</td>
+        <td><span class="tag ${statusTag(status)}">${esc(status)}</span></td>
+      </tr>`;
+    }).join("")
+    : `<tr><td colspan="4" style="color:#64748b">No plugin files or page assets were confirmed.</td></tr>`;
 
   const techTags = (tech?.technologies || []).slice(0, 12).map((t) => {
     const label = typeof t === "string"
@@ -49,7 +63,7 @@ export function renderTechSection(result) {
     <h4 style="font-size:.9rem;font-weight:800;margin-bottom:10px">Detected plugins (${plugins.length})</h4>
     <div class="table-scroll">
     <table class="data">
-      <thead><tr><th>Plugin</th><th>Version</th><th>Status</th></tr></thead>
+      <thead><tr><th>Plugin</th><th>Installed</th><th>Latest</th><th>Status</th></tr></thead>
       <tbody>${pluginRows}</tbody>
     </table>
     </div>

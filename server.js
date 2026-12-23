@@ -83,7 +83,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.31";
+const API_VERSION = "2.1.33";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -2011,7 +2011,7 @@ async function runScan(url, options = {}) {
       const named = await resolveWordPressDisplayNames(discovered, techDetected.wordpress.theme, 5);
       techDetected.wordpress.plugins = named.plugins.map((plugin) => {
         const found = discovered.find((row) => row.slug === plugin.slug);
-        if (found?.name_source === "readme" && found.name) {
+        if (plugin.name_source !== "wordpress.org" && found?.name_source === "readme" && found.name && !/^(plugin name|plugin|wordpress plugin|untitled(?: plugin)?|name|plugin title)$/i.test(found.name)) {
           return { ...plugin, name: found.name, name_source: "readme", version: found.version || plugin.version, source: found.source || plugin.source };
         }
         return { ...plugin, version: found?.version || plugin.version, source: found?.source || plugin.source };

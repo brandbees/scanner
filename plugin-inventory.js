@@ -46,6 +46,11 @@ const PREMIUM_SLUGS = [
   "safe-svg",
   "hcaptcha-for-forms-and-more",
   "duracelltomi-google-tag-manager",
+  "force-strong-passwords",
+  "woocommerce-gateway-stripe",
+  "woocommerce-paypal-payments",
+  "webp-converter-for-media",
+  "simple-cloudflare-turnstile",
 ];
 
 let popularCache = { at: 0, slugs: [] };
@@ -84,11 +89,19 @@ function chooseVersion(counts) {
   return best;
 }
 
+function normalizeMarkup(html) {
+  return String(html || "")
+    .replace(/\\\//g, "/")
+    .replace(/%2F/gi, "/")
+    .replace(/%2D/gi, "-");
+}
+
 export function extractWpAssets(html) {
-  const pluginRe = /\/wp-content\/plugins\/([a-z0-9][a-z0-9_-]*)\/[^"'?\s>]*(?:\?ver=([\w.\-]+))?/gi;
+  const text = normalizeMarkup(html);
+  const pluginRe = /\/wp-content\/(?:plugins|mu-plugins)\/([a-z0-9][a-z0-9_-]*)\/[^"'?\s>]*(?:\?ver=([\w.\-]+))?/gi;
   const themeRe = /\/wp-content\/themes\/([a-z0-9][a-z0-9_-]*)\/[^"'?\s>]*(?:\?ver=([\w.\-]+))?/gi;
   const plugins = new Map();
-  for (const m of String(html || "").matchAll(pluginRe)) {
+  for (const m of text.matchAll(pluginRe)) {
     const slug = m[1].toLowerCase();
     const ver = plausiblePluginVersion(m[2]);
     const cur = plugins.get(slug) || { slug, version: null, source: "asset_url", versions: new Map() };
@@ -97,7 +110,7 @@ export function extractWpAssets(html) {
     plugins.set(slug, cur);
   }
   const themes = new Map();
-  for (const m of String(html || "").matchAll(themeRe)) {
+  for (const m of text.matchAll(themeRe)) {
     const slug = m[1].toLowerCase();
     const ver = plausiblePluginVersion(m[2]);
     const cur = themes.get(slug) || { slug, version: null, versions: new Map() };
@@ -154,12 +167,242 @@ const PRIORITY_SLUGS = [
   "duplicate-post",
   "code-snippets",
   "insert-headers-and-footers",
+  "safe-svg",
+  "hcaptcha-for-forms-and-more",
+  "perfmatters",
+  "gravityforms",
+  "elementor-pro",
+  "advanced-custom-fields-pro",
+  "woocommerce-subscriptions",
+  "woocommerce-gateway-stripe",
+  "woocommerce-paypal-payments",
+  "webp-converter-for-media",
+  "ewww-image-optimizer",
+  "shortpixel-image-optimiser",
+  "header-footer-elementor",
+  "limit-login-attempts-reloaded",
+  "force-strong-passwords",
+  "simple-cloudflare-turnstile",
+  "seo-by-rank-math",
+  "wordpress-seo",
 ];
 
+const EXTENDED_SLUGS = [
+  "disable-gutenberg",
+  "classic-editor",
+  "post-smtp",
+  "fluent-smtp",
+  "easy-wp-smtp",
+  "flamingo",
+  "wpforms",
+  "ninja-forms",
+  "fluentform",
+  "contact-form-7",
+  "all-in-one-wp-security-and-firewall",
+  "better-wp-security",
+  "wps-hide-login",
+  "two-factor",
+  "user-role-editor",
+  "wordfence",
+  "sucuri-scanner",
+  "updraftplus",
+  "backwpup",
+  "duplicator",
+  "redirection",
+  "broken-link-checker",
+  "cookie-law-info",
+  "complianz-gdpr",
+  "cookieyes",
+  "pixelyoursite",
+  "official-facebook-pixel",
+  "facebook-for-woocommerce",
+  "google-listings-and-ads",
+  "mailpoet",
+  "mailchimp-for-wp",
+  "click-to-chat-for-whatsapp",
+  "joinchat",
+  "custom-css-js",
+  "header-footer-code-manager",
+  "wpcode",
+  "redis-cache",
+  "wp-optimize",
+  "autoptimize",
+  "litespeed-cache",
+  "flying-scripts",
+  "perfmatters",
+  "smush",
+  "optimole-wp",
+  "webp-express",
+  "ewww-image-optimizer",
+  "enable-media-replace",
+  "regenerate-thumbnails",
+  "svg-support",
+  "loco-translate",
+  "translatepress-multilingual",
+  "polylang",
+  "sitepress-multilingual-cms",
+  "woocommerce-services",
+  "woocommerce-payments",
+  "woocommerce-legacy-rest-api",
+  "jetpack",
+  "akismet",
+  "google-site-kit",
+  "duracelltomi-google-tag-manager",
+  "seo-by-rank-math-pro",
+  "wordpress-seo-premium",
+  "all-in-one-seo-pack",
+  "autodescription",
+  "wp-seopress",
+  "elementskit-lite",
+  "essential-addons-for-elementor-lite",
+  "premium-addons-for-elementor",
+  "royal-elementor-addons",
+  "happy-elementor-addons",
+  "unlimited-elements-for-elementor",
+  "revslider",
+  "gravityformsstripe",
+  "gravityformsppcp",
+  "query-monitor",
+  "wp-crontrol",
+  "user-switching",
+  "duplicate-page",
+  "classic-widgets",
+  "widget-importer-exporter",
+];
+
+const FINGERPRINTS = [
+  { slug: "wp-rocket", name: "WP Rocket", re: /Performance optimized by WP Rocket|content=["']WP Rocket\s+([\d.]+)/i, versionRe: /WP Rocket\s+([\d.]+)/i },
+  { slug: "wordpress-seo", name: "Yoast SEO", re: /Yoast SEO plugin v([\d.]+)|<!--\s*\/?\s*Yoast SEO plugin/i, versionRe: /Yoast SEO plugin v([\d.]+)/i },
+  { slug: "seo-by-rank-math", name: "Rank Math SEO", re: /Rank Math(?: SEO)?(?: plugin)?(?: v|\s+)([\d.]+)|<!--[^>]{0,80}Rank Math/i, versionRe: /Rank Math(?: SEO)?(?: plugin)?(?: v|\s+)([\d.]+)/i },
+  { slug: "litespeed-cache", name: "LiteSpeed Cache", re: /LiteSpeed Cache\s+([\d.]+)|Page (?:optimized|cached) by LiteSpeed Cache/i, versionRe: /LiteSpeed Cache\s+([\d.]+)/i },
+  { slug: "autoptimize", name: "Autoptimize", re: /<!--[^>]{0,40}Autoptimize/i },
+  { slug: "w3-total-cache", name: "W3 Total Cache", re: /<!--[^>]{0,80}W3 Total Cache/i },
+  { slug: "wp-super-cache", name: "WP Super Cache", re: /<!--[^>]{0,80}WP Super Cache/i },
+  { slug: "elementor", name: "Elementor", re: /content=["']Elementor\s+([\d.]+)/i, versionRe: /Elementor\s+([\d.]+)/i },
+  { slug: "woocommerce", name: "WooCommerce", re: /woocommerce_params|wc-cart-fragments|content=["']WooCommerce\s+([\d.]+)/i, versionRe: /WooCommerce\s+([\d.]+)/i },
+  { slug: "contact-form-7", name: "Contact Form 7", re: /contact-form-7-js|wpcf7-form|content=["']Contact Form 7\s+([\d.]+)/i, versionRe: /Contact Form 7\s+([\d.]+)/i },
+  { slug: "wpforms-lite", name: "WPForms", re: /wpforms-container|wpforms-js/i },
+  { slug: "google-site-kit", name: "Site Kit", re: /googlesitekit|google-site-kit/i },
+  { slug: "jetpack", name: "Jetpack", re: /jetpack-|content=["']Jetpack\s+([\d.]+)/i, versionRe: /Jetpack\s+([\d.]+)/i },
+  { slug: "woocommerce-gateway-stripe", name: "WooCommerce Stripe Gateway", re: /wc-stripe|woocommerce-gateway-stripe/i },
+  { slug: "gravityforms", name: "Gravity Forms", re: /gform_wrapper|gform_confirmation_wrapper|gravityforms\/(?:js|assets)\//i },
+  { slug: "perfmatters", name: "Perfmatters", re: /perfmatters-|\/wp-content\/cache\/perfmatters\//i },
+  { slug: "safe-svg", name: "Safe SVG", re: /safe-svg-/i },
+  { slug: "hcaptcha-for-forms-and-more", name: "hCaptcha for WP", re: /hcaptcha-for-forms-and-more/i },
+  { slug: "webp-converter-for-media", name: "Converter for Media", re: /uploads-webpc|webpc-passthru|webp-converter-for-media/i },
+  { slug: "woocommerce-subscriptions", name: "WooCommerce Subscriptions", re: /woocommerce-subscriptions/i },
+  { slug: "simple-cloudflare-turnstile", name: "Simple Cloudflare Turnstile", re: /simple-cloudflare-turnstile/i },
+];
+
+const NAMESPACE_SLUGS = {
+  "yoast": "wordpress-seo",
+  "rankmath": "seo-by-rank-math",
+  "litespeed": "litespeed-cache",
+  "contact-form-7": "contact-form-7",
+  "wc": "woocommerce",
+  "wc-admin": "woocommerce",
+  "wc-analytics": "woocommerce",
+  "wc-blocks": "woocommerce",
+  "elementor": "elementor",
+  "elementor-pro": "elementor-pro",
+  "jetpack": "jetpack",
+  "wpforms": "wpforms",
+  "redirection": "redirection",
+  "wordfence": "wordfence",
+  "google-site-kit": "google-site-kit",
+  "mailpoet": "mailpoet",
+  "pretty-links": "pretty-links",
+  "aios": "all-in-one-wp-security-and-firewall",
+  "hostinger-reach": "hostinger-reach",
+  "hostinger-tools-plugin": "hostinger",
+  "kadence": "kadence-blocks",
+  "kb-design-tokens": "kadence-blocks",
+  "wp-rocket": "wp-rocket",
+  "autoptimize": "autoptimize",
+};
+
+const SKIP_NAMESPACES = new Set([
+  "wp", "oembed", "wp-site-health", "wp-block-editor", "wp-abilities", "mcp", "batch",
+]);
+
+export function fingerprintPlugins(html) {
+  const text = normalizeMarkup(html);
+  const found = [];
+  for (const rule of FINGERPRINTS) {
+    if (!rule.re.test(text)) continue;
+    const versionMatch = rule.versionRe ? text.match(rule.versionRe) : null;
+    found.push({
+      slug: rule.slug,
+      name: rule.name,
+      version: plausiblePluginVersion(versionMatch ? versionMatch[1] : ""),
+      source: "html_fingerprint",
+      name_source: "fingerprint",
+    });
+  }
+  return found;
+}
+
+function pluginsFromNamespaces(namespaces) {
+  const mapped = [];
+  const guesses = [];
+  for (const raw of namespaces || []) {
+    const root = String(raw || "").split("/")[0].toLowerCase().trim();
+    if (!root || SKIP_NAMESPACES.has(root)) continue;
+    if (NAMESPACE_SLUGS[root]) {
+      mapped.push({ slug: NAMESPACE_SLUGS[root], source: "rest_namespace" });
+      continue;
+    }
+    if (/^[a-z0-9][a-z0-9_-]{1,60}$/.test(root)) guesses.push(root);
+  }
+  return { mapped, guesses: [...new Set(guesses)] };
+}
+
+async function fetchJson(url) {
+  const res = await fetchText(url, 6000);
+  if (res.status !== 200 || !res.text) return null;
+  try {
+    return JSON.parse(res.text);
+  } catch {
+    return null;
+  }
+}
+
 function probeCap(profile) {
-  if (profile === "deep") return 140;
-  if (profile === "fast") return 40;
-  return 80;
+  if (profile === "deep") return 200;
+  if (profile === "fast") return 70;
+  return 150;
+}
+
+function pluginsFromPublicPaths(html) {
+  const text = normalizeMarkup(html);
+  const found = [];
+  if (/\/wp-content\/cache\/perfmatters\//i.test(text)) found.push({ slug: "perfmatters", source: "cache_path" });
+  if (/\/wp-content\/cache\/wp-rocket\//i.test(text)) found.push({ slug: "wp-rocket", source: "cache_path" });
+  if (/\/wp-content\/(?:litespeed|cache\/litespeed)\//i.test(text)) found.push({ slug: "litespeed-cache", source: "cache_path" });
+  if (/\/wp-content\/cache\/autoptimize\//i.test(text)) found.push({ slug: "autoptimize", source: "cache_path" });
+  if (/\/wp-content\/uploads-webpc\//i.test(text)) found.push({ slug: "webp-converter-for-media", source: "cache_path" });
+  return found;
+}
+
+async function collectExtraPublicHtml(base) {
+  const pages = [];
+  const paths = [
+    "/cart/",
+    "/checkout/",
+    "/my-account/",
+    "/shop/",
+    "/contact/",
+    "/contact-us/",
+    "/blog/",
+    "/sitemap_index.xml",
+    "/sitemap.xml",
+  ];
+  for (const path of paths) {
+    const res = await fetchText(`${base}${path}`, 12000);
+    if (res.blocked) break;
+    if (res.status === 200 && res.text && res.text.length > 40) pages.push(res.text);
+  }
+  return pages;
 }
 
 function contentBase(finalUrl, html) {
@@ -209,7 +452,8 @@ function readmeName(text) {
   const cut = name.search(/\s+[–—-]\s+/);
   if (cut > 8) name = name.slice(0, cut).trim();
   if (name.length > 72) name = `${name.slice(0, 70)}…`;
-  return name || null;
+  if (!name || /^(plugin name|plugin|wordpress plugin|untitled(?: plugin)?|name|plugin title)$/i.test(name)) return null;
+  return name;
 }
 
 function readmeStable(text) {
@@ -294,8 +538,8 @@ function mergePlugin(map, plugin) {
   map.set(slug, {
     slug,
     name: plugin.name || cur.name,
-    version: plugin.version || cur.version,
-    source: plugin.version && plugin.source ? plugin.source : cur.source,
+    version: plugin.source === "readme_stable_tag" && plugin.version ? plugin.version : (plugin.version || cur.version),
+    source: plugin.source === "readme_stable_tag" && plugin.version ? plugin.source : (plugin.version && plugin.source ? plugin.source : cur.source),
     name_source: plugin.name_source || cur.name_source,
   });
 }
@@ -313,10 +557,39 @@ export async function discoverInstalledPlugins(opts = {}) {
   for (const plugin of opts.knownPlugins || []) mergePlugin(found, plugin);
   for (const html of htmlPages) {
     for (const plugin of extractWpAssets(html).plugins) mergePlugin(found, plugin);
+    for (const plugin of fingerprintPlugins(html)) mergePlugin(found, plugin);
+    for (const plugin of pluginsFromPublicPaths(html)) mergePlugin(found, plugin);
   }
 
   const base = contentBase(opts.finalUrl, htmlPages.join("\n"));
   if (!base) return [...found.values()];
+
+  for (const html of await collectExtraPublicHtml(base)) {
+    htmlPages.push(html);
+    for (const plugin of extractWpAssets(html).plugins) mergePlugin(found, plugin);
+    for (const plugin of fingerprintPlugins(html)) mergePlugin(found, plugin);
+    for (const plugin of pluginsFromPublicPaths(html)) mergePlugin(found, plugin);
+  }
+
+  const restGuesses = [];
+  for (const restUrl of [`${base}/wp-json/`, `${base}/?rest_route=/`]) {
+    const data = await fetchJson(restUrl);
+    if (!data?.namespaces) continue;
+    const { mapped, guesses } = pluginsFromNamespaces(data.namespaces);
+    for (const plugin of mapped) mergePlugin(found, plugin);
+    restGuesses.push(...guesses);
+    break;
+  }
+
+  try {
+    const feed = await fetchText(`${base}/feed/`, 6000);
+    if (feed.status === 200 && feed.text) {
+      for (const plugin of extractWpAssets(feed.text).plugins) mergePlugin(found, plugin);
+      for (const plugin of fingerprintPlugins(feed.text)) mergePlugin(found, plugin);
+    }
+  } catch {
+    /* feed is optional */
+  }
 
   const limit = probeCap(String(opts.profile || "balanced").toLowerCase());
   const candidates = [];
@@ -328,9 +601,11 @@ export async function discoverInstalledPlugins(opts = {}) {
     candidates.push(s);
   };
   for (const slug of found.keys()) add(slug);
+  for (const slug of restGuesses) add(slug);
   for (const slug of PRIORITY_SLUGS) add(slug);
   for (const slug of PREMIUM_SLUGS) add(slug);
-  for (const slug of await popularSlugs(limit)) add(slug);
+  for (const slug of EXTENDED_SLUGS) add(slug);
+  for (const slug of await popularSlugs(300)) add(slug);
   const probeList = candidates.slice(0, Math.max(limit, found.size + PRIORITY_SLUGS.length));
 
   let blocked = 0;
@@ -359,7 +634,21 @@ export async function discoverInstalledPlugins(opts = {}) {
       });
       return;
     }
-    if (!found.has(slug) || found.get(slug)?.version) return;
+    if (!found.has(slug)) return;
+    const readmeMd = await fetchText(`${base}/wp-content/plugins/${encodeURIComponent(slug)}/readme.md`);
+    if (readmeMd.status === 200 && looksReadme(readmeMd.text)) {
+      const version = readmeStable(readmeMd.text);
+      const name = readmeName(readmeMd.text);
+      mergePlugin(found, {
+        slug,
+        name,
+        version,
+        source: version ? "readme_stable_tag" : "plugin_files",
+        name_source: name ? "readme" : undefined,
+      });
+      return;
+    }
+    if (found.get(slug)?.version) return;
     for (const file of ["change_log.txt", "changelog.txt"]) {
       if (blocked >= 5) return;
       const log = await fetchText(`${base}/wp-content/plugins/${encodeURIComponent(slug)}/${file}`, 5000);

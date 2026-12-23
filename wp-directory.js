@@ -22,10 +22,46 @@ function decodeWpEntities(s) {
     .replace(/&apos;/g, "'");
 }
 
+const KNOWN_PLUGIN_NAMES = {
+  "gravityforms": "Gravity Forms",
+  "wp-rocket": "WP Rocket",
+  "elementor-pro": "Elementor Pro",
+  "advanced-custom-fields-pro": "Advanced Custom Fields PRO",
+  "hostinger-ai-assistant": "Hostinger AI Assistant",
+  "hostinger-easy-onboarding": "Hostinger Hub",
+  "hostinger-reach": "Hostinger Reach",
+  "hostinger": "Hostinger Tools",
+  "woocommerce-subscriptions": "WooCommerce Subscriptions",
+  "perfmatters": "Perfmatters",
+  "secure-site-monitor": "Secure Site Monitor",
+};
+
+const SLUG_WORDS = {
+  wp: "WP",
+  seo: "SEO",
+  ai: "AI",
+  smtp: "SMTP",
+  cdn: "CDN",
+  amp: "AMP",
+};
+
+export function usablePluginName(name) {
+  const value = String(name || "").replace(/\s+/g, " ").trim();
+  if (!value) return null;
+  if (/^(plugin name|plugin|wordpress plugin|untitled(?: plugin)?|name|plugin title)$/i.test(value)) return null;
+  return value;
+}
+
+export function knownPluginName(slug) {
+  return KNOWN_PLUGIN_NAMES[String(slug || "").toLowerCase()] || null;
+}
+
 function humanizeSlug(slug) {
   return String(slug || "")
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => SLUG_WORDS[part.toLowerCase()] || (part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(" ")
     .trim() || slug;
 }
 
@@ -125,11 +161,13 @@ export async function resolveWordPressDisplayNames(plugins, theme, concurrency =
     (plugins || []).map((p) =>
       run(async () => {
         const r = await resolvePluginName(p.slug);
+        const known = knownPluginName(r.slug);
+        const fallback = usablePluginName(p.name);
         return {
           ...p,
           slug: r.slug,
-          name: r.name,
-          name_source: r.resolved ? "wordpress.org" : "humanized_slug",
+          name: (r.resolved && usablePluginName(r.name)) || known || fallback || r.name,
+          name_source: r.resolved ? "wordpress.org" : known ? "known" : fallback ? (p.name_source || "inventory") : "humanized_slug",
         };
       }),
     ),

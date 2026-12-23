@@ -370,6 +370,20 @@ export function buildReportHtml(result, opts = {}) {
     tabs.forEach(function(btn){
       btn.addEventListener('click', function(){ showTab(btn.getAttribute('data-tab'), true); });
     });
+    document.querySelectorAll('.inner-tab').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var id = btn.getAttribute('data-inner-tab');
+        document.querySelectorAll('.inner-tab').forEach(function(other){
+          var on = other === btn;
+          other.classList.toggle('is-active', on);
+          other.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('.inner-panel').forEach(function(panel){
+          if(panel.getAttribute('data-inner-panel') === id) panel.removeAttribute('hidden');
+          else panel.setAttribute('hidden', '');
+        });
+      });
+    });
     function openFromHash(){
       var hash = (location.hash || '').replace('#','');
       if(!hash) return;
