@@ -25,6 +25,7 @@ import { renderRobotsSection } from "./sections/robots-section.js";
 import { renderContactFormsSection } from "./sections/contact-forms-section.js";
 import { renderIndexedPagesSection } from "./sections/indexed-pages-section.js";
 import { renderBrokenLinksSection } from "./sections/broken-links-section.js";
+import { renderUpdatesSection } from "./sections/updates-section.js";
 
 function scoreLabel(n, type) {
   const labels = {
@@ -46,27 +47,26 @@ function sectionHead(eyebrow, title, sub, id) {
   </div>`;
 }
 
-function renderReportNav() {
-  const links = [
-    ["#sec-scores", "Scores"],
-    ["#sec-fix-first", "Fix first"],
-    ["#sec-action", "Action plan"],
-    ["#sec-lighthouse", "Lighthouse"],
-    ["#sec-robots", "Crawlers"],
-    ["#sec-forms", "Forms"],
-    ["#sec-indexed", "Index"],
-    ["#sec-links", "Links"],
-    ["#sec-seo-tools", "SEO tools"],
-    ["#sec-schema-url", "Schema by URL"],
-    ["#sec-page-seo", "Page SEO"],
-    ["#sec-tech", "Platform"],
-    ["#sec-findings", "All findings"],
+function renderReportTabs(hasSecurity) {
+  const tabs = [
+    ["performance", "Performance"],
+    ["crawlers", "Crawlers"],
+    ["forms", "Forms"],
+    ["index", "Index"],
+    ["links", "Links"],
+    ["seo", "SEO"],
+    ["platform", "Platform"],
+    ...(hasSecurity ? [["security", "Security"]] : []),
+    ["findings", "Findings"],
   ];
   return `
-  <nav class="report-nav" aria-label="Report sections">
-    <div class="report-nav__title">Sections</div>
-    ${links.map(([href, label]) => `<a href="${href}">${esc(label)}</a>`).join("")}
-  </nav>`;
+  <div class="report-tabs" role="tablist" aria-label="Report sections">
+    ${tabs.map(([id, label], i) => `<button type="button" class="report-tab${i === 0 ? " is-active" : ""}" role="tab" id="tab-btn-${id}" aria-controls="tab-${id}" aria-selected="${i === 0 ? "true" : "false"}" data-tab="${id}">${esc(label)}</button>`).join("")}
+  </div>`;
+}
+
+function reportPanel(id, inner, active = false) {
+  return `<section class="report-panel${active ? " is-active" : ""}" id="tab-${id}" role="tabpanel" aria-labelledby="tab-btn-${id}"${active ? "" : " hidden"}>${inner}</section>`;
 }
 
 function foldSection(title, sub, inner, open = false, id) {
@@ -203,9 +203,9 @@ export function buildReportHtml(result, opts = {}) {
 
   const scoreMeta = {
     overall: { label: "Overall", href: "#sec-fix-first", hint: "Jump to priority fixes" },
-    security: { label: "Security", href: "#sec-findings-security", hint: "Jump to security findings" },
-    seo: { label: "On-page SEO", href: "#sec-seo-tools", hint: "Jump to SEO analysis" },
-    performance: { label: "Speed", href: "#sec-lighthouse", hint: "Jump to load & Lighthouse" },
+    security: { label: "Security", href: "#tab-findings", hint: "Jump to security findings" },
+    seo: { label: "On-page SEO", href: "#tab-seo", hint: "Jump to SEO analysis" },
+    performance: { label: "Speed", href: "#tab-performance", hint: "Jump to load & Lighthouse" },
   };
   const scoreCards = ["overall", "security", "seo", "performance"].map((key) => {
     const val = scores[key] ?? 0;
@@ -243,7 +243,6 @@ export function buildReportHtml(result, opts = {}) {
   <style>${REPORT_CSS}</style>
 </head>
 <body>
-  ${renderReportNav()}
   <div class="wrap">
     <header class="topbar">
       <img src="${esc(BRANDBEES_LOGO)}" alt="BrandBees" width="200" height="45"/>
@@ -285,6 +284,8 @@ export function buildReportHtml(result, opts = {}) {
     ${sectionHead("Action required", "Your priority action plan", "Security and SEO gaps first — what's costing you rankings and trust vs competitors.", "sec-action-head")}
     ${renderMajorIssuesSection({ ...result, action_plan: actionPlan })}
 
+    ${renderReportTabs(Boolean(renderSecurityExtras(result)))}
+    ${reportPanel("performance", `
     ${sectionHead("Performance", "Google Lighthouse", "Google’s speed and technical checks (separate from our On-page SEO score above).", "sec-lighthouse")}
     ${renderLighthouseSection(lighthouse)}
     <div class="metrics-row">
@@ -292,36 +293,37 @@ export function buildReportHtml(result, opts = {}) {
       <div class="metric-card"><div class="m-label">Load time</div><div class="m-val">${formatSeconds(metrics.total_ms)}</div></div>
       <div class="metric-card"><div class="m-label">HTML size</div><div class="m-val">${metrics.html_kb ?? "—"}<span class="m-unit">KB</span></div></div>
       <div class="metric-card"><div class="m-label">Scripts</div><div class="m-val">${metrics.script_count ?? "—"}</div></div>
-    </div>
-
+    </div>`, true)}
+    ${reportPanel("crawlers", `
     ${sectionHead("Crawlers", "robots.txt, search engines & AI bots", "Who can fetch this site: Google and Bing, AI answer engines, and model-training bots. Crawl rules, not a noindex switch.", "sec-robots-head")}
-    ${renderRobotsSection(result)}
-
+    ${renderRobotsSection(result)}`)}
+    ${reportPanel("forms", `
     ${sectionHead("Forms", "Contact forms", "HTML inspection only — we check fields, labels, and whether the form action URL exists. Nothing is submitted.", "sec-forms-head")}
-    ${renderContactFormsSection(result)}
-
+    ${renderContactFormsSection(result)}`)}
+    ${reportPanel("index", `
     ${sectionHead("Index", "Indexed pages", "Google site: sample, then a live check. Spam is flagged only when the fetched page confirms it.", "sec-indexed-head")}
-    ${renderIndexedPagesSection(result)}
-
+    ${renderIndexedPagesSection(result)}`)}
+    ${reportPanel("links", `
     ${sectionHead("Links", "Broken links", "Internal and external links are checked live. A 404 or 410 needs two matching GETs. A 500, 502, or 504 needs a delayed third GET.", "sec-links-head")}
-    ${renderBrokenLinksSection(result)}
-
+    ${renderBrokenLinksSection(result)}`)}
+    ${reportPanel("seo", `
     ${sectionHead("SEO", "On-page SEO & structured data", "BrandBees on-page audit — titles, meta, crawl, schema, and content (this is the On-page SEO meter above).", "sec-seo-head")}
     ${renderSeoToolsSection(seoTools)}
     ${renderSchemaByUrlSection(schemaByUrl)}
     ${foldSection("Page-by-page SEO report", "Expand each URL for highlights, schema, stats and fixes", renderPagesCollapsibleSection(result.site_seo))}
     ${foldSection("Homepage on-page checklist", "Full homepage SEO audit", renderSeoSection(result))}
-    ${foldSection("Homepage schema (JSON-LD) detail", "Field-level structured data validation", renderSchemaSection(result.structured_data))}
-
+    ${foldSection("Homepage schema (JSON-LD) detail", "Field-level structured data validation", renderSchemaSection(result.structured_data))}`)}
+    ${reportPanel("platform", `
     ${sectionHead("Technology", "Platform, hosting & tracking", "CMS, plugins, theme, CDN, DNS, and analytics tags.", "sec-tech")}
     ${renderTechSection(result)}
+    ${sectionHead("Updates", "Installed vs latest versions", "WordPress core, PHP, plugins, and themes compared with official latest releases.", "sec-updates-head")}
+    ${renderUpdatesSection(result)}
     ${foldSection("Hosting & infrastructure", "CDN, origin, TLS, DNS records", renderHostingSection(result))}
-    ${foldSection("Analytics & tracking", "Marketing tags in page source", renderTrackingSection(result.tracking) || '<p class="card-lead">No tracking data.</p>')}
-
-    ${renderSecurityExtras(result) ? foldSection("Security deep scan", "Malware, threat intel, plugin vulnerabilities", renderSecurityExtras(result)) : ""}
-
+    ${foldSection("Analytics & tracking", "Marketing tags in page source", renderTrackingSection(result.tracking) || '<p class="card-lead">No tracking data.</p>')}`)}
+    ${renderSecurityExtras(result) ? reportPanel("security", foldSection("Security deep scan", "Malware, threat intel, plugin vulnerabilities", renderSecurityExtras(result), true)) : ""}
+    ${reportPanel("findings", `
     ${sectionHead("Full audit log", "All findings", "Every issue from this scan, grouped by category — with what we found and how to fix it.", "sec-findings")}
-    ${renderFindingsByCategory(issues)}
+    ${renderFindingsByCategory(issues)}`)}
 
     <section class="cta-band">
       <h2 style="font-size:1.5rem;font-weight:900;margin-bottom:10px;color:var(--brand-dark)">Let BrandBees fix this for you</h2>
@@ -336,12 +338,58 @@ export function buildReportHtml(result, opts = {}) {
   </div>
   <a class="btn-nav fab-scan" href="${esc(scannerHome)}">New scan</a>
   <script>
-  document.querySelectorAll('a[href^="#page-"]').forEach(function(a){
-    a.addEventListener('click',function(){
-      var el=document.querySelector(a.getAttribute('href'));
-      if(el&&el.tagName==='DETAILS')el.open=true;
+  (function(){
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('.report-tab'));
+    var panels = Array.prototype.slice.call(document.querySelectorAll('.report-panel'));
+    var hashMap = {
+      'sec-lighthouse':'performance','tab-performance':'performance',
+      'sec-robots-head':'crawlers','sec-robots':'crawlers','tab-crawlers':'crawlers',
+      'sec-forms-head':'forms','tab-forms':'forms',
+      'sec-indexed-head':'index','sec-indexed':'index','tab-index':'index',
+      'sec-links-head':'links','tab-links':'links',
+      'sec-seo-head':'seo','sec-seo-tools':'seo','sec-schema-url':'seo','sec-page-seo':'seo','tab-seo':'seo',
+      'sec-tech':'platform','sec-updates-head':'platform','sec-updates':'platform','tab-platform':'platform',
+      'tab-security':'security',
+      'sec-findings':'findings','sec-findings-security':'findings','tab-findings':'findings'
+    };
+    function showTab(id, updateHash){
+      if(!document.getElementById('tab-' + id)) id = 'performance';
+      tabs.forEach(function(btn){
+        var on = btn.getAttribute('data-tab') === id;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      panels.forEach(function(panel){
+        var on = panel.id === 'tab-' + id;
+        panel.classList.toggle('is-active', on);
+        if(on) panel.removeAttribute('hidden');
+        else panel.setAttribute('hidden', '');
+      });
+      if(updateHash) history.replaceState(null, '', '#tab-' + id);
+    }
+    tabs.forEach(function(btn){
+      btn.addEventListener('click', function(){ showTab(btn.getAttribute('data-tab'), true); });
     });
-  });
+    function openFromHash(){
+      var hash = (location.hash || '').replace('#','');
+      if(!hash) return;
+      var tab = hashMap[hash] || (hash.indexOf('tab-') === 0 ? hash.slice(4) : '');
+      if(tab) showTab(tab, false);
+      var el = document.getElementById(hash);
+      if(el && el.tagName === 'DETAILS') el.open = true;
+    }
+    document.querySelectorAll('a[href^="#"]').forEach(function(a){
+      a.addEventListener('click', function(){
+        var hash = (a.getAttribute('href') || '').replace('#','');
+        var tab = hashMap[hash] || (hash.indexOf('tab-') === 0 ? hash.slice(4) : '');
+        if(tab) showTab(tab, false);
+        var el = document.querySelector(a.getAttribute('href'));
+        if(el && el.tagName === 'DETAILS') el.open = true;
+      });
+    });
+    window.addEventListener('hashchange', openFromHash);
+    openFromHash();
+  })();
   </script>
 </body>
 </html>`;

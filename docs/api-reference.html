@@ -44,8 +44,8 @@
     <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
     <tbody>
       <tr><td><span class="method">GET</span></td><td><code>/health</code></td><td>Service health + threat-feed status</td></tr>
-      <tr><td><span class="method">GET</span></td><td><code>/scan?url=&amp;profile=</code></td><td>Run scan, returns full JSON result</td></tr>
-      <tr><td><span class="method post">POST</span></td><td><code>/scan</code></td><td>Body: <code>{"url":"…","profile":"fast|balanced|deep"}</code></td></tr>
+      <tr><td><span class="method">GET</span></td><td><code>/scan?url=&amp;profile=&amp;modules=</code></td><td>Run scan, returns full JSON result. <code>modules</code> is optional: <code>indexed_pages</code>, <code>lighthouse</code></td></tr>
+      <tr><td><span class="method post">POST</span></td><td><code>/scan</code></td><td>Body: <code>{"url":"…","profile":"fast|balanced|deep","modules":"indexed_pages,lighthouse"}</code></td></tr>
       <tr><td><span class="method">GET</span></td><td><code>/report/{scan_id}.json</code></td><td>Download saved scan JSON</td></tr>
       <tr><td><span class="method">GET</span></td><td><code>/report/{scan_id}.html</code></td><td>Human-readable HTML report</td></tr>
       <tr><td><span class="method">GET</span></td><td><code>/docs/api.html</code></td><td>This documentation page</td></tr>
@@ -64,13 +64,14 @@
 
   <h2>Example request</h2>
   <pre>GET https://scanner.brandbees.net/api/scan?url=https://brandbees.net&amp;profile=balanced</pre>
+  <p>Quota checks stay on when <code>modules</code> is omitted, so existing API clients keep the current scan. The public form sends <code>modules</code> explicitly. A checked module fetches fresh data and saves it. An unchecked module reuses the saved result for that site and profile, and does not call Serper or PageSpeed. If no saved result exists, that module is skipped.</p>
 
   <h2>Top-level response fields</h2>
   <table>
     <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
     <tbody>
       <tr><td><code>scan_id</code></td><td>string</td><td>UUID for this scan</td></tr>
-      <tr><td><code>api_version</code></td><td>string</td><td>API schema version (e.g. <code>2.1.27</code>)</td></tr>
+      <tr><td><code>api_version</code></td><td>string</td><td>API schema version (e.g. <code>2.1.29</code>)</td></tr>
       <tr><td><code>api_docs_url</code></td><td>string</td><td>URL to this documentation</td></tr>
       <tr><td><code>scan_status</code></td><td>string</td><td>Overall scan outcome — see <a href="#scan-status">scan_status</a> below</td></tr>
       <tr><td><code>site_readiness</code></td><td>object|null</td><td>Live-site check: <code>ready</code>, <code>status</code>, <code>kind</code>, <code>label</code>, <code>message</code>. Also mirrored under <code>scan_quality.site_readiness</code>.</td></tr>
@@ -98,6 +99,7 @@
       <tr><td><code>lighthouse</code></td><td>object|null</td><td>PageSpeed / Lighthouse scores + CWVs</td></tr>
       <tr><td><code>hosting_detection</code></td><td>object|null</td><td>Edge CDN, origin provider, hosting_type, PTR, signals</td></tr>
       <tr><td><code>tech_detected</code></td><td>object|null</td><td>CMS, plugins, theme, technologies</td></tr>
+      <tr><td><code>updates</code></td><td>object|null</td><td>Installed vs latest versions for WordPress core, PHP, detected plugins, and the active theme. Latest versions come from WordPress.org, php.net, and endoflife.date. Unknown versions are not flagged</td></tr>
       <tr><td><code>dns_checks</code></td><td>object|null</td><td>SPF, DMARC, MX, IPv6</td></tr>
       <tr><td><code>metrics</code></td><td>object</td><td>ttfb_ms, total_ms, html_kb, script_count, tls_days_left, has_robots, has_sitemap, robots_googlebot_blocked, robots_assets_blocked</td></tr>
       <tr><td><code>tracking</code></td><td>object</td><td>GA4, GTM, Meta Pixel, Hotjar detection</td></tr>
@@ -202,6 +204,9 @@
   <h2>indexed_pages</h2>
   <p>Samples Google indexed URLs with <code>site:</code> through Serper when <code>SERPER_API_KEY</code> is set. A timed-out or failed Serper query is retried once. Google <code>/goto</code> result links are resolved to the real page URL before they are kept. The scanner keeps paging <code>site:</code> results until Google returns no new URLs or the profile safety cap is reached (fast 10 pages, balanced and deep 80). Sitemap URLs missing from that sample are then confirmed with an exact <code>site:</code> lookup before they are added. The sample is not a complete index. Sampled URLs are listed in the report, and live checks are capped by profile. The note says whether those live checks actually ran. SERP titles and snippets never create a flag. Spam is reported only when the live HTML confirms hacked or injected spam. Tag, author, category, login, cart, and pagination URLs are not treated as spam from the path alone, and intentional noindex on those archive URLs is not flagged. Flags are low severity.</p>
 
+  <h2>updates</h2>
+  <p>Compares detected WordPress core, PHP, plugin, and theme versions with live official latest releases. Plugin installed versions prefer helper plugin data, then the plugin <code>readme.txt</code> Stable tag. Theme versions prefer <code>style.css</code>. Asset <code>?ver=</code> values that match the WordPress core version are treated as unknown. PHP is read from <code>X-Powered-By</code> when the host exposes it. Latest core, plugin, and theme versions come from WordPress.org. Latest PHP and end-of-life dates come from endoflife.date, with php.net as fallback. Status is <code>current</code>, <code>outdated</code>, <code>unknown</code>, or <code>unsupported</code>. A component is flagged only when both installed and latest versions are confirmed. Premium plugins that are not on WordPress.org keep latest as unknown. Public scans only see plugins that leak into page assets.</p>
+
   <h2>broken_links</h2>
   <p>Collects unique links from the homepage and crawled pages, including anchors, images, scripts, and stylesheets, then checks them with live GET. A 404 or 410 is broken only when two GETs confirm it. A 500, 502, or 504 is broken only when a delayed third GET also confirms it. 401, 403, 429, 503, challenges, timeouts, and DNS failures stay unverified. Redirects that end on a working page are not broken. mailto, tel, javascript, data, Cloudflare <code>/cdn-cgi/l/email-protection</code>, and <code>add-to-cart</code> action links are skipped. The check is capped by scan profile and is not a full-site crawl. Flags are low severity and do not change the SEO score by themselves.</p>
 
@@ -214,7 +219,7 @@
   <h2>Example: successful scan (<code>scan_status: complete</code>)</h2>
   <pre>{
   "scan_id": "43821e3d-d12c-4dd9-8e62-b30768bebea7",
-  "api_version": "2.1.27",
+  "api_version": "2.1.29",
   "scan_status": "complete",
   "url": "https://preferredroofinginc.com/",
   "grade": "C",
@@ -237,7 +242,7 @@
   <p>When the scanner hits a Cloudflare “Verify you are human”, “Just a moment…”, or similar WAF challenge, the HTTP request may still return 200/403 with challenge HTML. The API returns a saved JSON report but marks the scan as blocked so enrichment does not treat it as a real audit.</p>
   <pre>{
   "scan_id": "c4e91a9d-9227-4f50-bd8d-f1bc241e1bc2",
-  "api_version": "2.1.27",
+  "api_version": "2.1.29",
   "scan_status": "blocked",
   "url": "https://example.com/",
   "page_title": "Just a moment...",
@@ -281,7 +286,7 @@
   <h2>Example: placeholder / parking page (<code>scan_status: placeholder</code>)</h2>
   <pre>{
   "scan_id": "63c7ffc6-e82a-4321-8184-48932efec933",
-  "api_version": "2.1.27",
+  "api_version": "2.1.29",
   "scan_status": "placeholder",
   "url": "https://www.doggiedoos.net/",
   "grade": null,

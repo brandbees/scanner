@@ -15,26 +15,7 @@
 //     technologies: [{ name, category, version }],
 //   }
 
-import { promises as fs } from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import { resolveWordPressDisplayNames } from "./wp-directory.js";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-let _knownGoodCache = null;
-async function loadKnownGood() {
-  if (_knownGoodCache) return _knownGoodCache;
-  try {
-    const p = path.join(__dirname, "data", "cms-known-good.json");
-    const raw = await fs.readFile(p, "utf8");
-    _knownGoodCache = JSON.parse(raw);
-  } catch {
-    _knownGoodCache = { wordpress_core: null, wordpress_plugins: {}, wordpress_themes: {} };
-  }
-  return _knownGoodCache;
-}
 
 function compareVersions(a, b) {
   // Returns -1 if a < b, 0 if equal, +1 if a > b. Tolerant of suffixes.
@@ -484,30 +465,6 @@ export async function detectCms({ html, $, headers, finalUrl }) {
       }
     }
 
-    // Outdated-version checks against bundled known-good versions.
-    const known = await loadKnownGood();
-    if (result.wordpress.version && known.wordpress_core && compareVersions(result.wordpress.version, known.wordpress_core) < 0) {
-      result.findings.push({
-        category: "security",
-        severity: "medium",
-        title: "WordPress core appears outdated",
-        evidence: `Detected version ${result.wordpress.version}; latest known stable in our database is ${known.wordpress_core}.`,
-        recommendation: "Update WordPress core to the latest stable release after a full backup.",
-      });
-    }
-    for (const plugin of result.wordpress.plugins) {
-      const knownVer = known.wordpress_plugins ? known.wordpress_plugins[plugin.slug] : null;
-      if (knownVer && plugin.version && compareVersions(plugin.version, knownVer) < 0) {
-        const label = plugin.name || plugin.slug;
-        result.findings.push({
-          category: "security",
-          severity: "medium",
-          title: `Outdated WordPress plugin: ${label}`,
-          evidence: `${label} (${plugin.slug}) — detected version ${plugin.version}; latest known stable in our database is ${knownVer}.`,
-          recommendation: `Update ${label} to the latest version after backing up the site.`,
-        });
-      }
-    }
   } else {
     const other = detectOtherCms({ html, $, headers });
     if (other.cms) {

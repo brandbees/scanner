@@ -49,6 +49,8 @@ import { fetchRobotsTxt, analyzeRobotsTxt } from "./robots-txt.js";
 import { analyzeContactForms } from "./contact-forms.js";
 import { analyzeIndexedPages } from "./indexed-pages.js";
 import { analyzeBrokenLinks } from "./broken-links.js";
+import { checkUpdates } from "./updates-check.js";
+import { readModuleCache, writeModuleCache, withCacheMeta } from "./module-cache.js";
 
 const PORT = Number(process.env.PORT || 9001);
 const HOST = String(process.env.HOST || "0.0.0.0");
@@ -79,7 +81,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.27";
+const API_VERSION = "2.1.29";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -1255,8 +1257,34 @@ async function applyPluginVulnScan(vulnPromise, issues) {
   return plugin_vulnerabilities;
 }
 
+function parseRequestedModules(options = {}) {
+  if (!Object.prototype.hasOwnProperty.call(options, "modules") || options.modules == null) return null;
+  const raw = Array.isArray(options.modules) ? options.modules.join(",") : String(options.modules);
+  return new Set(raw.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean));
+}
+
+function wantsModule(requested, name) {
+  return !requested || requested.has(name);
+}
+
+function skippedIndexedPages() {
+  return {
+    mode: "sample_and_confirm",
+    source: "skipped",
+    status: "skipped",
+    note: "Indexed pages were not requested. Tick Indexed pages on the scan form to fetch a fresh Google sample. A saved result is reused when one exists.",
+    query: null,
+    indexed_sample: [],
+    flagged: [],
+    checked_urls: 0,
+    serper_queries: 0,
+    issues: [],
+  };
+}
+
 async function runScan(url, options = {}) {
   const scanProfile = resolveScanProfile(options, SCAN_PROFILE);
+  const requestedModules = parseRequestedModules(options);
   const profileConfig = getScanProfileConfig(scanProfile);
   const helperFileUrl = options.helper_file_url ?? options.helperFileUrl;
   const pluginData = options.plugin_data ?? options.pluginData ?? null;
@@ -1889,10 +1917,12 @@ async function runScan(url, options = {}) {
               title: title || null,
               metaDescription: metaDescription || null,
             })),
-            fetchLighthouseScores(finalUrl, { profile: scanProfile }).catch((e) => {
-              console.warn("[page-speed] failed:", e && e.message);
-              return null;
-            }),
+            wantsModule(requestedModules, "lighthouse")
+              ? fetchLighthouseScores(finalUrl, { profile: scanProfile }).catch((e) => {
+                  console.warn("[page-speed] failed:", e && e.message);
+                  return null;
+                })
+              : Promise.resolve(null),
           ]);
           return { techDetected, siteSeo, dnsResult, hostingDetection, structured_data, lighthouse };
         })()
@@ -1950,6 +1980,22 @@ async function runScan(url, options = {}) {
     for (const f of (techDetected.findings || [])) pushIssue(issues, f);
   }
 
+  let updates = null;
+  if (runFullAnalysis) {
+    try {
+      updates = await checkUpdates({
+        finalUrl,
+        headers,
+        tech: techDetected,
+        pluginData,
+        profile: scanProfile,
+      });
+      for (const extra of updates.issues || []) pushIssue(issues, extra);
+    } catch (e) {
+      console.warn("[updates] failed:", e && e.message);
+    }
+  }
+
   let seoAudit = null;
   if (runFullAnalysis) {
     try {
@@ -1997,13 +2043,26 @@ async function runScan(url, options = {}) {
   let indexedPages = null;
   if (runFullAnalysis) {
     try {
-      indexedPages = await analyzeIndexedPages({
-        finalUrl,
-        homepageHtml: text,
-        homepageTitle: title || null,
-        sitemapUrl: hasSitemap ? sitemapUrl : "",
-        profile: scanProfile,
-      });
+      if (wantsModule(requestedModules, "indexed_pages")) {
+        indexedPages = await analyzeIndexedPages({
+          finalUrl,
+          homepageHtml: text,
+          homepageTitle: title || null,
+          sitemapUrl: hasSitemap ? sitemapUrl : "",
+          profile: scanProfile,
+        });
+        if (indexedPages && indexedPages.status !== "skipped") {
+          await writeModuleCache(finalUrl, "indexed_pages", scanProfile, indexedPages);
+        }
+      } else {
+        const cached = await readModuleCache(finalUrl, "indexed_pages", scanProfile);
+        indexedPages = cached
+          ? {
+              ...withCacheMeta(cached.value, cached.at),
+              note: "Cached indexed-page result. Tick Indexed pages to fetch a fresh Google sample.",
+            }
+          : skippedIndexedPages();
+      }
       for (const extra of indexedPages.issues || []) pushIssue(issues, extra);
     } catch (e) {
       console.warn("[indexed-pages] failed:", e && e.message);
@@ -2046,7 +2105,17 @@ async function runScan(url, options = {}) {
 
   const hostingDetection = moduleBundle.hostingDetection;
   const structured_data = moduleBundle.structured_data;
-  const lighthouse = moduleBundle.lighthouse;
+  let lighthouse = moduleBundle.lighthouse;
+  if (runFullAnalysis) {
+    if (wantsModule(requestedModules, "lighthouse")) {
+      if (lighthouse?.mobile || lighthouse?.desktop) {
+        await writeModuleCache(finalUrl, "lighthouse", scanProfile, lighthouse);
+      }
+    } else {
+      const cached = await readModuleCache(finalUrl, "lighthouse", scanProfile);
+      lighthouse = cached ? withCacheMeta(cached.value, cached.at) : null;
+    }
+  }
   const schema_by_url = runFullAnalysis ? buildSchemaByUrl(siteSeo, finalUrl, structured_data) : null;
   if (structured_data?.issues?.length) {
     for (const iss of structured_data.issues) {
@@ -2180,6 +2249,7 @@ async function runScan(url, options = {}) {
     contact_forms: contactForms,
     indexed_pages: indexedPages,
     broken_links: brokenLinks,
+    updates,
     site_seo: runFullAnalysis ? siteSeo : null,
     dns_checks: runFullAnalysis ? dnsChecks : null,
     hosting_detection: runFullAnalysis ? hostingDetection : null,
@@ -2194,6 +2264,7 @@ async function runScan(url, options = {}) {
     checksums_available: helperResult.checksums_available,
     checksums_reason: helperResult.checksums_reason,
     scan_profile: scanProfile,
+    scan_modules: requestedModules ? [...requestedModules] : ["indexed_pages", "lighthouse"],
     structured_data: structured_data || null,
     schema_by_url: schema_by_url || null,
     lighthouse: lighthouse || null,
@@ -2242,6 +2313,14 @@ async function runScan(url, options = {}) {
   };
 }
 
+app.get("/", async (_req, res) => {
+  try {
+    const html = await fs.readFile(path.join(process.cwd(), "front", "index.html"), "utf8");
+    res.type("text/html; charset=utf-8").send(html);
+  } catch {
+    res.status(404).type("text/plain").send("Scanner homepage not found.");
+  }
+});
 app.get("/health", (_req, res) => res.json({ ok: true, feeds: feedsStatus(), api_version: API_VERSION, api_docs_url: getApiDocsUrl() }));
 app.get("/feeds/status", (_req, res) => res.json(feedsStatus()));
 app.get("/docs/api.html", async (_req, res) => {
@@ -2319,6 +2398,7 @@ app.post("/scan", async (req, res) => {
       helper_file_url: payload.helper_file_url,
       plugin_data: payload.plugin_data,
       profile: payload.profile || payload.scan_profile,
+      ...(Object.prototype.hasOwnProperty.call(payload, "modules") ? { modules: payload.modules } : {}),
     });
     res.json(result);
   } catch (e) {
@@ -2333,6 +2413,7 @@ app.get("/scan", async (req, res) => {
     const mode = String(req.query.mode || "json").toLowerCase();
     const result = await runScan(url, {
       profile: req.query.profile || req.query.scan_profile,
+      ...(Object.prototype.hasOwnProperty.call(req.query, "modules") ? { modules: req.query.modules } : {}),
     });
     if (mode === "redirect") {
       return res.redirect(result.report_url);

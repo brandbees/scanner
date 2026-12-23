@@ -2,12 +2,16 @@ import { esc, scoreColor, scoreRing, humanizeTimings } from "../helpers.js";
 
 export function renderLighthouseSection(lighthouse) {
   if (!lighthouse?.mobile && !lighthouse?.desktop) {
-    return `<div class="card card--muted"><p class="card-lead">Lighthouse scores unavailable. Use <code>?profile=balanced</code> and set <code>PAGESPEED_API_KEY</code> on the scanner for live Google PSI data.</p></div>`;
+    const note = lighthouse?.note || "Lighthouse scores unavailable. Use ?profile=balanced and set PAGESPEED_API_KEY on the scanner for live Google PSI data.";
+    return `<div class="card card--muted"><p class="card-lead">${esc(note)}</p></div>`;
   }
 
   // Internal-only note (PSI rate limit / API key). Kept in DOM but hidden from users.
+  const cacheBadge = lighthouse.from_cache
+    ? `<span class="tag tag--cache">Cached${lighthouse.cached_at ? ` · ${esc(String(lighthouse.cached_at).slice(0, 10))}` : ""}</span>`
+    : "";
   const noteText = lighthouse.note || (lighthouse.mobile?.estimated ? "Scanner estimate — set PAGESPEED_API_KEY for live Lighthouse." : "");
-  const banner = noteText ? `<div class="lh-note" hidden data-note="psi">${esc(noteText)}</div>` : "";
+  const banner = `${cacheBadge}${noteText ? `<div class="lh-note" hidden data-note="psi">${esc(noteText)}</div>` : ""}`;
 
   const renderRun = (run, label) => {
     if (!run?.scores) return "";
