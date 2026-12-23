@@ -1,5 +1,35 @@
 export const BRANDBEES_LOGO = "https://brandbees.net/wp-content/uploads/2026/02/Blue-Black-BrandBees-1-768x174.png";
 
+const KNOWN_PLUGIN_NAMES = {
+  "gravityforms": "Gravity Forms",
+  "wp-rocket": "WP Rocket",
+  "elementor-pro": "Elementor Pro",
+  "advanced-custom-fields-pro": "Advanced Custom Fields PRO",
+  "hostinger-ai-assistant": "Hostinger AI Assistant",
+  "hostinger-easy-onboarding": "Hostinger Hub",
+  "hostinger-reach": "Hostinger Reach",
+  "hostinger": "Hostinger Tools",
+  "woocommerce-subscriptions": "WooCommerce Subscriptions",
+  "perfmatters": "Perfmatters",
+  "secure-site-monitor": "Secure Site Monitor",
+};
+
+const SLUG_WORDS = { wp: "WP", seo: "SEO", ai: "AI", smtp: "SMTP", cdn: "CDN", amp: "AMP" };
+
+export function displayPluginName(slug, name) {
+  const key = String(slug || "").toLowerCase();
+  if (KNOWN_PLUGIN_NAMES[key]) return KNOWN_PLUGIN_NAMES[key];
+  const value = String(name || "").replace(/\s+/g, " ").trim();
+  if (value && !/^(plugin name|plugin|wordpress plugin|untitled(?: plugin)?|name|plugin title)$/i.test(value) && value.toLowerCase() !== key) {
+    return value;
+  }
+  return key
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => SLUG_WORDS[part] || (part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(" ") || key || "Plugin";
+}
+
 export function esc(v) {
   return String(v ?? "")
     .replaceAll("&", "&amp;")

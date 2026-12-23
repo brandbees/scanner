@@ -392,9 +392,20 @@ table.data th { font-size: 10px; text-transform: uppercase; letter-spacing: .06e
 .report-tab:hover { border-color: #93c5fd; color: var(--brand); }
 .report-tab.is-active { background: var(--brand); border-color: var(--brand); color: #fff; }
 .report-panel[hidden] { display: none; }
+.inner-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.inner-tab {
+  border: 1px solid var(--border); background: #fff; color: #334155;
+  border-radius: 999px; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 700;
+  cursor: pointer;
+}
+.inner-tab:hover { border-color: #93c5fd; color: var(--brand); }
+.inner-tab.is-active { background: #0f172a; border-color: #0f172a; color: #fff; }
+.inner-panel[hidden] { display: none; }
 @media print {
   .report-tabs { display: none; }
   .report-panel, .report-panel[hidden] { display: block !important; }
+  .inner-tabs { display: none; }
+  .inner-panel, .inner-panel[hidden] { display: block !important; }
 }
 .schema-type-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .schema-type-pill { display: inline-block; padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 700; background: #ecfdf5; color: #166534; border: 1px solid #86efac; white-space: nowrap; max-width: 100%; }

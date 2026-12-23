@@ -16,7 +16,7 @@
 //   }
 
 import { resolveWordPressDisplayNames } from "./wp-directory.js";
-import { coreVersionFromHtml, extractWpAssets } from "./plugin-inventory.js";
+import { coreVersionFromHtml, extractWpAssets, fingerprintPlugins } from "./plugin-inventory.js";
 
 function pushUnique(arr, predicate, value) {
   if (!arr.some(predicate)) arr.push(value);
@@ -332,6 +332,9 @@ export async function detectCms({ html, $, headers, finalUrl }) {
     result.wordpress.version = wpBasic.version;
 
     const { plugins, themes } = extractWpAssets(html);
+    for (const plugin of fingerprintPlugins(html)) {
+      if (!plugins.some((row) => row.slug === plugin.slug)) plugins.push(plugin);
+    }
     const sortedPlugins = plugins.sort((a, b) => a.slug.localeCompare(b.slug));
     const rawTheme = themes.length ? themes[0] : null;
     const { plugins: namedPlugins, theme: namedTheme } = await resolveWordPressDisplayNames(sortedPlugins, rawTheme, 5);
