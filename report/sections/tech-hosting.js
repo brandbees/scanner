@@ -22,9 +22,9 @@ export function renderTechSection(result) {
       <tr>
         <td><strong>${esc(p.name || p.slug)}</strong><br/><span style="font-size:12px;color:#94a3b8">${esc(p.slug)}</span></td>
         <td>${p.version ? esc(p.version) : "—"}</td>
-        <td><span class="tag tag--ok">Active</span></td>
+        <td><span class="tag tag--ok">Detected</span></td>
       </tr>`).join("")
-    : `<tr><td colspan="3" style="color:#64748b">No plugins detected from page assets (may be cached/minified).</td></tr>`;
+    : `<tr><td colspan="3" style="color:#64748b">No plugin files or page assets were confirmed.</td></tr>`;
 
   const techTags = (tech?.technologies || []).slice(0, 12).map((t) => {
     const label = typeof t === "string"
@@ -36,7 +36,7 @@ export function renderTechSection(result) {
   return `
   <div class="card">
     <h3>Platform & technology</h3>
-    <p class="card-lead">CMS, theme, and plugins detected from HTML and asset URLs.</p>
+    <p class="card-lead">CMS, theme, and plugins detected from page assets and public plugin files.</p>
     <div class="table-scroll">
     <table class="data" style="margin-bottom:16px">
       <tbody>

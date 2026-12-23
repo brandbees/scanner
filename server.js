@@ -50,6 +50,8 @@ import { analyzeContactForms } from "./contact-forms.js";
 import { analyzeIndexedPages } from "./indexed-pages.js";
 import { analyzeBrokenLinks } from "./broken-links.js";
 import { checkUpdates } from "./updates-check.js";
+import { discoverInstalledPlugins } from "./plugin-inventory.js";
+import { resolveWordPressDisplayNames } from "./wp-directory.js";
 import { readModuleCache, writeModuleCache, withCacheMeta } from "./module-cache.js";
 
 const PORT = Number(process.env.PORT || 9001);
@@ -81,7 +83,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.29";
+const API_VERSION = "2.1.30";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -1978,6 +1980,36 @@ async function runScan(url, options = {}) {
   let techDetected = moduleBundle.techDetected;
   if (techDetected) {
     for (const f of (techDetected.findings || [])) pushIssue(issues, f);
+  }
+
+  if (runFullAnalysis && techDetected?.wordpress?.detected) {
+    try {
+      const htmlPages = [text, ...((moduleBundle.siteSeo?.pages || []).map((page) => page._html).filter(Boolean))];
+      try {
+        const loginUrl = new URL("/wp-login.php", finalUrl).toString();
+        const loginRes = await fetch(loginUrl, { headers: SCANNER_FETCH_HEADERS, redirect: "follow" });
+        const loginHtml = await loginRes.text();
+        if (loginRes.ok && /wp-content\/plugins\//i.test(loginHtml)) htmlPages.push(loginHtml);
+      } catch {
+        /* login page is optional */
+      }
+      const discovered = await discoverInstalledPlugins({
+        finalUrl,
+        htmlPages,
+        knownPlugins: techDetected.wordpress.plugins || [],
+        profile: scanProfile,
+      });
+      const named = await resolveWordPressDisplayNames(discovered, techDetected.wordpress.theme, 5);
+      techDetected.wordpress.plugins = named.plugins.map((plugin) => {
+        const found = discovered.find((row) => row.slug === plugin.slug);
+        if (found?.name_source === "readme" && found.name) {
+          return { ...plugin, name: found.name, name_source: "readme", version: found.version || plugin.version, source: found.source || plugin.source };
+        }
+        return { ...plugin, version: found?.version || plugin.version, source: found?.source || plugin.source };
+      });
+    } catch (e) {
+      console.warn("[plugins] inventory failed:", e && e.message);
+    }
   }
 
   let updates = null;

@@ -3,6 +3,8 @@
  * against live official latest versions. Unknown versions never create a flag.
  */
 
+import { SCANNER_FETCH_HEADERS } from "./scanner-http.js";
+
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const CORE_URL = "https://api.wordpress.org/core/version-check/1.7/";
 const PLUGIN_URL = "https://api.wordpress.org/plugins/info/1.2/";
@@ -48,9 +50,9 @@ function cleanVersion(ver) {
 }
 
 function pluginCap(profile) {
-  if (profile === "deep") return 40;
-  if (profile === "fast") return 8;
-  return 20;
+  if (profile === "deep") return 80;
+  if (profile === "fast") return 30;
+  return 50;
 }
 
 async function fetchJson(url, timeoutMs = 8000) {
@@ -81,7 +83,7 @@ async function fetchText(url, timeoutMs = 6000) {
     const res = await fetch(url, {
       signal: ctrl.signal,
       redirect: "follow",
-      headers: { "user-agent": UA, accept: "text/plain,text/css,*/*" },
+      headers: { ...SCANNER_FETCH_HEADERS, accept: "text/plain,text/css,*/*" },
     });
     const text = await res.text();
     if (!res.ok || !text) return "";
@@ -237,13 +239,32 @@ function mergePlugins(detected, helper) {
   return [...map.values()].sort((a, b) => a.slug.localeCompare(b.slug));
 }
 
+function changelogVersion(text) {
+  const s = String(text || "");
+  if (!s || /<html[\s>]/i.test(s)) return null;
+  const m = s.match(/^\s*(?:###|==|=|\*)?\s*v?(\d+\.\d+(?:\.\d+){0,3})\b/m);
+  return cleanVersion(m ? m[1] : "");
+}
+
 async function resolvePluginInstalled(base, plugin, coreVersion) {
   if (plugin.source === "helper_plugin" && plugin.version) return plugin;
+  if (plugin.source === "readme_stable_tag" && plugin.version) return plugin;
   if (base && plugin.slug) {
-    const readme = await fetchText(`${base}/wp-content/plugins/${encodeURIComponent(plugin.slug)}/readme.txt`);
-    const stable = readmeStableTag(readme);
+    let readme = await fetchText(`${base}/wp-content/plugins/${encodeURIComponent(plugin.slug)}/readme.txt`);
+    let stable = readmeStableTag(readme);
+    if (!stable) {
+      readme = await fetchText(`${base}/wp-content/plugins/${encodeURIComponent(plugin.slug)}/readme.txt`);
+      stable = readmeStableTag(readme);
+    }
     if (stable && stable.toLowerCase() !== "trunk") {
       return { ...plugin, version: stable, source: "readme_stable_tag" };
+    }
+    if (!plugin.version) {
+      for (const file of ["change_log.txt", "changelog.txt"]) {
+        const log = await fetchText(`${base}/wp-content/plugins/${encodeURIComponent(plugin.slug)}/${file}`);
+        const logged = changelogVersion(log);
+        if (logged) return { ...plugin, version: logged, source: "changelog" };
+      }
     }
   }
   const assetVer = cleanVersion(plugin.version);
@@ -256,8 +277,13 @@ async function resolvePluginInstalled(base, plugin, coreVersion) {
 async function resolveThemeInstalled(base, theme) {
   if (!theme?.slug) return theme;
   if (base) {
-    const css = await fetchText(`${base}/wp-content/themes/${encodeURIComponent(theme.slug)}/style.css`);
-    const ver = themeCssVersion(css);
+    let css = await fetchText(`${base}/wp-content/themes/${encodeURIComponent(theme.slug)}/style.css`);
+    let ver = themeCssVersion(css);
+    if (!ver) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      css = await fetchText(`${base}/wp-content/themes/${encodeURIComponent(theme.slug)}/style.css`);
+      ver = themeCssVersion(css);
+    }
     if (ver) return { ...theme, version: ver, source: "style_css" };
   }
   return { ...theme, version: cleanVersion(theme.version) };
@@ -345,6 +371,21 @@ export async function checkUpdates(opts = {}) {
     latest_source: phpMeta.latest ? "endoflife.date" : "unavailable",
   };
 
+  if (wp.theme?.slug) {
+    const themeInstalled = await resolveThemeInstalled(base, wp.theme);
+    const latest = await latestTheme(themeInstalled.slug);
+    result.theme = {
+      type: "theme",
+      slug: themeInstalled.slug,
+      name: themeInstalled.name || themeInstalled.slug,
+      installed: themeInstalled.version,
+      latest,
+      status: statusFor(themeInstalled.version, latest),
+      source: themeInstalled.source || "asset_url",
+      latest_source: latest ? "api.wordpress.org" : "unavailable",
+    };
+  }
+
   const helper = helperPlugins(opts.pluginData);
   let plugins = mergePlugins(wp.plugins || [], helper).slice(0, pluginCap(profile));
   plugins = await mapPool(plugins, 4, (plugin) => resolvePluginInstalled(base, plugin, coreInstalled));
@@ -363,21 +404,6 @@ export async function checkUpdates(opts = {}) {
     };
   });
   result.plugins = pluginRows;
-
-  if (wp.theme?.slug) {
-    const themeInstalled = await resolveThemeInstalled(base, wp.theme);
-    const latest = await latestTheme(themeInstalled.slug);
-    result.theme = {
-      type: "theme",
-      slug: themeInstalled.slug,
-      name: themeInstalled.name || themeInstalled.slug,
-      installed: themeInstalled.version,
-      latest,
-      status: statusFor(themeInstalled.version, latest),
-      source: themeInstalled.source || "asset_url",
-      latest_source: latest ? "api.wordpress.org" : "unavailable",
-    };
-  }
 
   const rows = [result.wordpress_core, result.php, result.theme, ...result.plugins].filter(Boolean);
   for (const row of rows) {
