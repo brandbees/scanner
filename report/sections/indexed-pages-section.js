@@ -10,7 +10,12 @@ export function renderIndexedPagesSection(result) {
   const flagged = data.flagged || [];
   const spam = flagged.filter((f) => f.kind === "spam");
   const unwanted = flagged.filter((f) => f.kind === "unwanted");
-  const status = spam.length || unwanted.length ? "Needs a look" : data.status === "ok" ? "No confirmed spam" : "Sample limited";
+  const status = data.status === "skipped"
+    ? "Not requested"
+    : spam.length || unwanted.length ? "Needs a look" : data.status === "ok" ? "No confirmed spam" : "Sample limited";
+  const cacheBadge = data.from_cache
+    ? `<span class="tag tag--cache">Cached${data.cached_at ? ` · ${esc(String(data.cached_at).slice(0, 10))}` : ""}</span>`
+    : "";
 
   const sampleRows = sample.map((row) => `
     <li><a href="${esc(row.url)}" target="_blank" rel="noopener">${esc(row.url)}</a>${row.title ? ` <span>${esc(row.title)}</span>` : ""}</li>
@@ -32,7 +37,7 @@ export function renderIndexedPagesSection(result) {
       <div>
         <p class="forms-board__lead">${esc(data.note || "")}</p>
       </div>
-      <span class="tag ${spam.length || unwanted.length ? "tag--warn" : "tag--ok"}">${esc(status)}</span>
+      <div>${cacheBadge}<span class="tag ${spam.length || unwanted.length ? "tag--warn" : "tag--ok"}">${esc(status)}</span></div>
     </div>
     <div class="robots-meters">
       <div class="robots-meter"><div class="robots-meter__k">Indexed sample</div><div class="robots-meter__n">${sample.length}</div><div class="robots-meter__h">${esc(data.query || "site:")}</div></div>
