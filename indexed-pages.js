@@ -90,9 +90,27 @@ function spamAnchorLinks(html, hostname) {
 }
 
 function robotsNoindex(html) {
-  const m = String(html || "").match(/<meta\b[^>]*name\s*=\s*['"]robots['"][^>]*>/i);
-  if (!m) return false;
-  return /\bnoindex\b/i.test(m[0]);
+  const tags = String(html || "").match(/<meta\b[^>]*name\s*=\s*['"](?:robots|googlebot)['"][^>]*>/gi) || [];
+  return tags.some((tag) => /\bnoindex\b/i.test(tag));
+}
+
+function pageKey(url) {
+  try {
+    const parsed = new URL(url);
+    const pathName = (parsed.pathname || "/").replace(/\/+$/, "") || "/";
+    return `${hostKey(parsed.hostname)}${pathName}${parsed.search || ""}`;
+  } catch {
+    return String(url || "").split("#")[0];
+  }
+}
+
+function intentionalNoindexUrl(url) {
+  try {
+    const pathName = new URL(url).pathname || "/";
+    return SKIP_PATH_RE.test(pathName) || /\/page\/\d+\/?$/i.test(pathName);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -157,6 +175,12 @@ function liveCheckCap(profile) {
 function pageBudget(profile) {
   if (profile === "fast") return 10;
   return 80;
+}
+
+function sitemapConfirmCap(profile) {
+  if (profile === "deep") return 120;
+  if (profile === "fast") return 15;
+  return 60;
 }
 
 function cacheGet(key) {
@@ -366,15 +390,19 @@ async function mapPool(items, concurrency, worker) {
   return out;
 }
 
+async function fetchSitemapXml(sitemapUrl, signal) {
+  const res = await fetch(sitemapUrl, { signal, redirect: "follow" });
+  const xml = await res.text();
+  if (!res.ok || !xml) return [];
+  return [...xml.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)].map((m) => m[1].trim());
+}
+
 async function fetchSitemapUrls(sitemapUrl, hostname) {
   if (!sitemapUrl) return [];
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), 15000);
   try {
-    const res = await fetch(sitemapUrl, { signal: ctrl.signal, redirect: "follow" });
-    const xml = await res.text();
-    if (!res.ok || !xml) return [];
-    const locs = [...xml.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)].map((m) => m[1].trim());
+    const locs = await fetchSitemapXml(sitemapUrl, ctrl.signal);
     const pageUrls = [];
     const childMaps = [];
     for (const loc of locs) {
@@ -382,15 +410,21 @@ async function fetchSitemapUrls(sitemapUrl, hostname) {
       if (/\.xml(?:$|\?)/i.test(loc)) childMaps.push(loc);
       else pageUrls.push(loc);
     }
-    if (!pageUrls.length && childMaps[0]) {
-      const child = await fetch(childMaps[0], { signal: ctrl.signal, redirect: "follow" });
-      const childXml = await child.text();
-      for (const m of childXml.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)) {
-        const loc = m[1].trim();
-        if (sameSite(loc, hostname) && !/\.xml(?:$|\?)/i.test(loc)) pageUrls.push(loc);
+    const childLocs = await mapPool(childMaps.slice(0, 12), 3, async (childUrl) => {
+      try {
+        return await fetchSitemapXml(childUrl, ctrl.signal);
+      } catch {
+        return [];
+      }
+    });
+    for (const group of childLocs) {
+      for (const loc of group || []) {
+        if (!sameSite(loc, hostname)) continue;
+        if (/\.xml(?:$|\?)/i.test(loc)) continue;
+        pageUrls.push(loc);
       }
     }
-    return [...new Set(pageUrls)].slice(0, 40);
+    return [...new Set(pageUrls)].slice(0, 300);
   } catch {
     return [];
   } finally {
@@ -398,24 +432,51 @@ async function fetchSitemapUrls(sitemapUrl, hostname) {
   }
 }
 
-async function fetchLive(url) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 10000);
-  try {
-    const got = await fetchHtmlResilient(url, { signal: ctrl.signal, maxAttempts: 2 });
-    const status = got.response?.status || 0;
-    const html = got.text || "";
-    return {
-      status,
-      html,
-      blocked: !!got.blocked || looksBlocked(status, html),
-      finalUrl: got.response?.url || url,
-    };
-  } catch {
-    return { status: 0, html: "", blocked: false, finalUrl: url, error: true };
-  } finally {
-    clearTimeout(timer);
+async function serperConfirmUrl(url, apiKey, resolveMs) {
+  const cacheKey = `exact:${pageKey(url)}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return { ...cached, cached: true, attempts: 0 };
+
+  const got = await serperSearchPage(`site:${url}`, apiKey, 1);
+  if (!got.ok) {
+    return { ok: false, indexed: false, title: null, attempts: got.attempts || 1 };
   }
+  const resolved = await resolveOrganicLinks(got.organic, apiKey, Math.min(resolveMs, 30000));
+  const match = resolved.organic.find((row) => pageKey(row.url) === pageKey(url));
+  const value = {
+    ok: true,
+    indexed: !!match,
+    title: match?.title || null,
+    unresolved: resolved.unresolved,
+  };
+  if (!resolved.unresolved) cacheSet(cacheKey, value);
+  return { ...value, cached: false, attempts: got.attempts || 1 };
+}
+
+async function fetchLive(url) {
+  const attempt = async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const got = await fetchHtmlResilient(url, { signal: ctrl.signal, maxAttempts: 2 });
+      const status = got.response?.status || 0;
+      const html = got.text || "";
+      return {
+        status,
+        html,
+        blocked: !!got.blocked || looksBlocked(status, html),
+        finalUrl: got.response?.url || url,
+      };
+    } catch {
+      return { status: 0, html: "", blocked: false, finalUrl: url, error: true };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const first = await attempt();
+  if (!first.error && !first.blocked && first.html) return first;
+  await sleep(1200);
+  return attempt();
 }
 
 function queryBudget(profile) {
@@ -462,10 +523,11 @@ export async function analyzeIndexedPages(opts = {}) {
   const seen = new Set();
   const addSample = (url, title, from) => {
     if (!url || !sameSite(url, hostname)) return;
-    const key = url.split("#")[0];
-    if (seen.has(key)) return;
+    const clean = url.split("#")[0];
+    const key = pageKey(clean);
+    if (!key || seen.has(key)) return;
     seen.add(key);
-    sample.push({ url: key, serp_title: title || null, found_via: from });
+    sample.push({ url: clean, serp_title: title || null, found_via: from });
   };
 
   let serperError = "";
@@ -502,12 +564,23 @@ export async function analyzeIndexedPages(opts = {}) {
       }
       for (const row of got.organic) addSample(row.url, row.title, item.from);
     }
-    result.indexed_sample = sample.map((row) => ({ url: row.url, title: row.serp_title, found_via: row.found_via }));
   } else {
     result.status = "no_key";
   }
 
   const sitemapUrls = await fetchSitemapUrls(sitemapUrl, hostname);
+  if (apiKey && sitemapUrls.length) {
+    const missing = sitemapUrls.filter((url) => !seen.has(pageKey(url))).slice(0, sitemapConfirmCap(profile));
+    const confirmed = await mapPool(missing, 3, async (url) => ({
+      url,
+      got: await serperConfirmUrl(url, apiKey, resolveBudgetMs(profile)),
+    }));
+    for (const row of confirmed) {
+      result.serper_queries += row?.got?.attempts || 0;
+      if (row?.got?.indexed) addSample(row.url, row.got.title, "sitemap_confirm");
+    }
+  }
+  result.indexed_sample = sample.map((row) => ({ url: row.url, title: row.serp_title, found_via: row.found_via }));
   const candidates = [];
   const queued = new Set();
   const queue = (url, meta) => {
@@ -525,9 +598,10 @@ export async function analyzeIndexedPages(opts = {}) {
       queue(url, { fromIndex: false, serp_title: null });
     }
   }
+  candidates.sort((a, b) => Number(intentionalNoindexUrl(a.url)) - Number(intentionalNoindexUrl(b.url)));
 
   const flags = [];
-  const liveRows = await mapPool(candidates.slice(0, liveCheckCap(profile)), 4, async (cand) => ({
+  const liveRows = await mapPool(candidates.slice(0, liveCheckCap(profile)), 2, async (cand) => ({
     cand,
     live: await fetchLive(cand.url),
   }));
@@ -551,7 +625,7 @@ export async function analyzeIndexedPages(opts = {}) {
 
     if (live.status < 200 || live.status >= 300 || !live.html) continue;
 
-    if (cand.fromIndex && robotsNoindex(live.html)) {
+    if (cand.fromIndex && robotsNoindex(live.html) && !intentionalNoindexUrl(cand.url)) {
       flags.push({
         url: cand.url,
         kind: "unwanted",
