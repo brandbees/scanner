@@ -274,7 +274,7 @@ async function resolvePluginInstalled(base, plugin, coreVersion) {
   return { ...plugin, version: assetVer, source: assetVer ? plugin.source : plugin.source };
 }
 
-async function resolveThemeInstalled(base, theme) {
+export async function resolveThemeInstalled(base, theme) {
   if (!theme?.slug) return theme;
   if (base) {
     let css = await fetchText(`${base}/wp-content/themes/${encodeURIComponent(theme.slug)}/style.css`);

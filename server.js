@@ -49,7 +49,7 @@ import { fetchRobotsTxt, analyzeRobotsTxt } from "./robots-txt.js";
 import { analyzeContactForms } from "./contact-forms.js";
 import { analyzeIndexedPages } from "./indexed-pages.js";
 import { analyzeBrokenLinks } from "./broken-links.js";
-import { checkUpdates } from "./updates-check.js";
+import { checkUpdates, resolveThemeInstalled } from "./updates-check.js";
 import { discoverInstalledPlugins } from "./plugin-inventory.js";
 import { resolveWordPressDisplayNames } from "./wp-directory.js";
 import { readModuleCache, writeModuleCache, withCacheMeta } from "./module-cache.js";
@@ -83,7 +83,7 @@ function getApiDocsUrl() {
   }
 }
 
-const API_VERSION = "2.1.30";
+const API_VERSION = "2.1.31";
 const API_DOCS_FILE = path.join(process.cwd(), "docs", "api-reference.html");
 
 function reportNotFoundRedirectUrl() {
@@ -1980,6 +1980,15 @@ async function runScan(url, options = {}) {
   let techDetected = moduleBundle.techDetected;
   if (techDetected) {
     for (const f of (techDetected.findings || [])) pushIssue(issues, f);
+  }
+
+  if (runFullAnalysis && techDetected?.wordpress?.theme?.slug) {
+    try {
+      const themeBase = new URL(finalUrl).origin;
+      techDetected.wordpress.theme = await resolveThemeInstalled(themeBase, techDetected.wordpress.theme);
+    } catch (e) {
+      console.warn("[theme] version lookup failed:", e && e.message);
+    }
   }
 
   if (runFullAnalysis && techDetected?.wordpress?.detected) {
